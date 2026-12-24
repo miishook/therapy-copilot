@@ -1,0 +1,239 @@
+package ru.therapycopilot.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.therapycopilot.app.RatingChoice
+import ru.therapycopilot.app.StandScreen
+import ru.therapycopilot.app.StandViewModel
+import ru.therapycopilot.app.goalTitle
+import ru.therapycopilot.app.ratingSummary
+import ru.therapycopilot.hint.engine.EngineKind
+import ru.therapycopilot.hint.model.Approach
+import ru.therapycopilot.hint.model.HintType
+import ru.therapycopilot.hint.model.SafetyCopy
+
+@Composable
+fun TherapyTheme(content: @Composable () -> Unit) {
+    MaterialTheme(content = content)
+}
+
+@Composable
+fun StandApp(viewModel: StandViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Учебный прототип. Только вымышленные диалоги.", style = MaterialTheme.typography.titleMedium)
+            Text("Не для встреч с реальными клиентами. Отсутствие сигнала безопасности не означает, что ситуация безопасна.")
+            if (state.cloud.bannerVisible) {
+                Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
+            }
+            when (state.screen) {
+                StandScreen.HOME -> HomeScreen(viewModel, state)
+                StandScreen.DIALOG -> DialogScreen(viewModel, state)
+                StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
+                StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
+                StandScreen.CONSENT -> ConsentScreen(viewModel, state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+    Text("Стенд", style = MaterialTheme.typography.headlineSmall)
+    Text("Сначала оцените GigaChat-2-Pro. Модель GigaChat-2 можно сравнить отдельно, название на карточке будет скрыто.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Approach.entries.forEach { approach ->
+            if (state.approach == approach && !state.includeGeneral) {
+                Button(onClick = { viewModel.chooseApproach(approach) }) { Text(approach.titleRu) }
+            } else {
+                OutlinedButton(onClick = { viewModel.chooseApproach(approach) }) { Text(approach.titleRu) }
+            }
+        }
+    }
+    OutlinedButton(onClick = viewModel::showGeneral) { Text("Общие случаи") }
+    Text("Режим «Авто» закрыт, пока каждый подход не пройдёт ворота этапа 0.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { viewModel.chooseEngine(EngineKind.RULES) }) { Text("Базовые правила") }
+        if (state.cloud.available) {
+            OutlinedButton(onClick = { viewModel.chooseEngine(EngineKind.GIGACHAT) }) { Text("GigaChat") }
+        }
+    }
+    val engineLabel = if (state.engine == EngineKind.RULES) {
+        "Базовые правила"
+    } else if (state.hideModelName) {
+        "GigaChat, модель скрыта"
+    } else {
+        "GigaChat, ${state.cloud.model}"
+    }
+    Text("Сейчас: $engineLabel")
+    state.dialogs.forEach { dialog ->
+        val rated = state.ratings.any { it.dialogId == dialog.id && it.engineId == state.engine.id }
+        OutlinedButton(onClick = { viewModel.openDialog(dialog) }, modifier = Modifier.fillMaxWidth()) {
+            val mark = if (dialog.draft) "черновик" else "исходный"
+            Text("${dialog.title} · $mark" + if (rated) " · оценён" else "")
+        }
+    }
+    Button(onClick = viewModel::openSummary) { Text("Итоги") }
+    if (state.cloud.available) {
+        OutlinedButton(onClick = viewModel::openSettings) { Text("Настройки GigaChat") }
+        OutlinedButton(onClick = viewModel::startLiteComparison) { Text("Сравнить GigaChat-2") }
+    }
+}
+
+@Composable
+private fun DialogScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+    val dialog = state.current ?: return
+    TextButton(onClick = viewModel::backHome) { Text("К списку") }
+    Text(dialog.title, style = MaterialTheme.typography.headlineSmall)
+    if (dialog.draft) {
+        Text("Черновик. Просмотрите и при необходимости поправьте формулировку до итоговой оценки.")
+    }
+    Text("Цель: ${goalTitle(dialog.goalId)}")
+    dialog.utterances.forEach { line ->
+        Text("${line.role.titleRu}: ${line.text}")
+    }
+    if (dialog.utterances.isEmpty()) {
+        Text("Реплик нет.")
+    }
+    Button(onClick = { viewModel.requestHint(false) }, enabled = !state.busy) {
+        Text(if (state.busy) "Жду подсказку…" else "Получить подсказку")
+    }
+    state.hint?.let { hint ->
+        if (state.safety || hint.type == HintType.SAFETY) {
+            Text(SafetyCopy.SCREEN)
+            Text("Метка: ${SafetyCopy.CUE}")
+        } else if (hint.type == HintType.SILENCE) {
+            Text("Тишина. Звука нет.")
+        } else if (hint.type == HintType.CLARIFY_ROLE) {
+            Text("Нужно уточнить роль. Звука нет.")
+        } else {
+            Text("Метка: ${hint.cue}")
+            Text("Фраза: ${hint.phrase}")
+            Text("Опора: ${hint.basis}")
+            if (hint.confidence.wire == "low") {
+                Text("Уверенность низкая. На этом этапе звука нет.")
+            }
+        }
+    }
+    state.hiddenReason?.let { Text("Подсказка не показана: $it") }
+    if (state.canRetry) {
+        OutlinedButton(onClick = { viewModel.requestHint(true) }) { Text("Повторить вручную") }
+    }
+    if (state.hint != null || state.hiddenReason != null) {
+        Text("Оценка")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { viewModel.rate(RatingChoice.TAKE) }) { Text("Взял бы") }
+            OutlinedButton(onClick = { viewModel.rate(RatingChoice.NEUTRAL) }) { Text("Нейтрально") }
+            OutlinedButton(onClick = { viewModel.rate(RatingChoice.HINDERS) }) { Text("Мешает") }
+        }
+    }
+}
+
+@Composable
+private fun SummaryScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+    TextButton(onClick = viewModel::backHome) { Text("К списку") }
+    Text("Итоги", style = MaterialTheme.typography.headlineSmall)
+    Text("Повтор после неудачи не входит в первичную оценку. Сбои остаются в знаменателе.")
+    Approach.entries.forEach { approach ->
+        Text(approach.titleRu, style = MaterialTheme.typography.titleMedium)
+        Text("Базовые правила: ${ratingSummary(state.ratings, approach.wire, EngineKind.RULES.id, "rules-baseline")}")
+        if (state.cloud.available) {
+            Text("GigaChat-2-Pro: ${ratingSummary(state.ratings, approach.wire, EngineKind.GIGACHAT.id, "GigaChat-2-Pro")}")
+            Text("GigaChat-2: ${ratingSummary(state.ratings, approach.wire, EngineKind.GIGACHAT.id, "GigaChat-2")}")
+        }
+    }
+    Text("Общие случаи оцениваются отдельно и в порог подхода не входят.")
+    Text("Попытки движков", style = MaterialTheme.typography.titleMedium)
+    if (state.metrics.isEmpty()) {
+        Text("За этот запуск попыток ещё не было.")
+    }
+    state.metrics.forEach { slice ->
+        Text(
+            "${slice.engineId} / ${slice.modelId} / ${slice.approach.titleRu}: попыток ${slice.attempts}, валидных ${slice.valid}, отказов ${slice.refusals}, ошибок ${slice.errors}, сигналов безопасности ${slice.safety}, медиана ${slice.medianMs ?: "—"} мс, 95% ${slice.p95Ms ?: "—"} мс",
+        )
+    }
+    Text("Версия инструкции: stage0-1")
+    OutlinedButton(onClick = viewModel::clearRatings) { Text("Стереть числовые оценки") }
+}
+
+@Composable
+private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+    var key by remember { mutableStateOf("") }
+    var persist by remember { mutableStateOf(false) }
+    TextButton(onClick = viewModel::backHome) { Text("Назад") }
+    Text("Настройки GigaChat", style = MaterialTheme.typography.headlineSmall)
+    Text("Ключ вводится только на этом телефоне. В чат его присылать не нужно.")
+    OutlinedTextField(
+        value = key,
+        onValueChange = { key = it },
+        label = { Text("Ключ авторизации") },
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row {
+        TextButton(onClick = { persist = !persist }) {
+            Text(if (persist) "Сохранить зашифрованным: да" else "Сохранить зашифрованным: нет")
+        }
+    }
+    Button(onClick = {
+        viewModel.saveKey(key, persist)
+        key = ""
+    }) { Text("Сохранить ключ") }
+    Text(state.keyPresentMessage)
+    Text("Модель")
+    state.cloud.let {
+        listOf("GigaChat-2-Pro", "GigaChat-2", "GigaChat-2-Max").forEach { model ->
+            OutlinedButton(onClick = { viewModel.selectModel(model) }) {
+                Text(if (state.cloud.model == model) "Выбрана $model" else model)
+            }
+        }
+    }
+    OutlinedButton(onClick = { viewModel.setPlainJson(!state.cloud.plainJsonMode) }) {
+        Text(if (state.cloud.plainJsonMode) "Формат: один JSON без схемы" else "Формат: схема JSON")
+    }
+    Button(onClick = viewModel::checkConnection) { Text("Проверить подключение") }
+    state.connectionMessage?.let { Text(it) }
+    OutlinedButton(onClick = viewModel::forgetKey) { Text("Забыть ключ") }
+    Spacer(Modifier.height(8.dp))
+    Text("Проверка подключения не отправляет диалог. Учебную подсказку запросите на стенде.")
+}
+
+@Composable
+private fun ConsentScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+    Text("Согласие на эту тренировку", style = MaterialTheme.typography.headlineSmall)
+    Text(state.consentText)
+    Text("Текст уйдёт в GigaChat. Только вымышленные диалоги. Удаление на телефоне не удаляет данные у провайдера.")
+    Button(onClick = viewModel::acceptConsent) { Text("Согласен на эту тренировку") }
+    OutlinedButton(onClick = viewModel::declineConsent) { Text("Отказаться") }
+}

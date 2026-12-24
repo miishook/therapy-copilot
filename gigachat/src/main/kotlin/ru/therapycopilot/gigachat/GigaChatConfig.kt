@@ -1,0 +1,20 @@
+package ru.therapycopilot.gigachat
+
+data class GigaChatEndpoints(
+    val oauthUrl: String = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+    val apiBaseUrl: String = "https://api.giga.chat",
+    val allowHttpForTests: Boolean = false,
+) {
+    fun modelsUrl(): String = apiBaseUrl.trimEnd('/') + "/v1/models"
+    fun chatUrl(): String = apiBaseUrl.trimEnd('/') + "/v1/chat/completions"
+}
+
+object GigaChatModels {
+    const val DEFAULT = "GigaChat-2-Pro"
+    const val COMPARE = "GigaChat-2"
+    val selectable = listOf(DEFAULT, COMPARE, "GigaChat-2-Max")
+}
+
+data class GigaChatTimeouts(
+    val standMillis: Long = 20_000,
+)
