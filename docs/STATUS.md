@@ -14,11 +14,9 @@
 
 GitHub Actions:
 
-- Запуск ветки состоялся и сразу завершился с `startup_failure`, без задач и без артефактов.
-- Первый запуск: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51515291337
-- Служебная запись `BuildFailed`: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51517894627
-- Повтор после правки статуса: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51518082851
-- Файл workflow проходит проверку схемы GitHub. Причина остановки видна только на странице запуска после входа владельца. Для закрытого репозитория такая остановка часто связана с оплатой или лимитом Actions.
+- Репозиторий стал публичным, блокировка Actions из-за оплаты снята.
+- Предыдущие запуски завершились `startup_failure` до снятия блокировки и артефактов не дали.
+- Этот коммит запускает новую сборку Android debug. Результат ещё не записан.
 
 Ещё не закрыто:
 
