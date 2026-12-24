@@ -16,7 +16,8 @@ GitHub Actions:
 
 - Запуск ветки состоялся и сразу завершился с `startup_failure`, без задач и без артефактов.
 - Первый запуск: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51515291337
-- Повторный запуск получил служебную запись `BuildFailed`: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51517894627
+- Служебная запись `BuildFailed`: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51517894627
+- Повтор после правки статуса: https://github.com/petrovpmv29-creator/therapy-copilot/actions/runs/51518082851
 - Файл workflow проходит проверку схемы GitHub. Причина остановки видна только на странице запуска после входа владельца. Для закрытого репозитория такая остановка часто связана с оплатой или лимитом Actions.
 
 Ещё не закрыто:
