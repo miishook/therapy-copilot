@@ -16,11 +16,12 @@ GitHub Actions:
 
 - Работа перенесена из `petrovpmv29-creator/therapy-copilot`, где Actions останавливались из-за блокировки оплаты.
 - Первый запуск в новом репозитории упал на шаге Android SDK: `setup-android@v3` искал снятый пакет `tools`.
-- Workflow обновлён: `setup-android@v4` и актуальные версии checkout, setup-java и upload-artifact.
+- Workflow обновлён: `setup-android@v4`.
+- Успешный запуск: https://github.com/miishook/therapy-copilot/actions/runs/51751505378
+- Артефакты: `therapy-offline-debug` и `therapy-lab-debug`.
 
 Ещё не закрыто:
 
-- Успешная сборка в GitHub Actions и артефакты `therapy-offline-debug` и `therapy-lab-debug`.
 - Проверка владельцем на Android: установка, ключ, подключение, учебная подсказка, оценки и повтор через 30 минут.
 - Этапы 1–3 не начаты.
 
