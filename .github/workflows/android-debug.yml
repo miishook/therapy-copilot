@@ -12,20 +12,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
-        run: |
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-37.2 build-tools;36.0.0 build-tools;37.0.0"
 
       - name: JVM tests
         run: ./gradlew :hint-core:test :gigachat:test --stacktrace
@@ -56,13 +54,13 @@ jobs:
           fi
 
       - name: Upload offline APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: therapy-offline-debug
           path: app/build/outputs/apk/offline/debug/*.apk
 
       - name: Upload lab APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: therapy-lab-debug
           path: app/build/outputs/apk/lab/debug/*.apk
