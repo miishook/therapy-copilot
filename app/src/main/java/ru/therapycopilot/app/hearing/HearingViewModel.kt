@@ -37,6 +37,7 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
     private val prints = VoicePrintStore(application)
     private val _state = MutableStateFlow(HearingUiState())
     val state: StateFlow<HearingUiState> = _state
+    private var acceptedEnrollment: FloatArray? = null
 
     init {
         HearingRuntime.voicePrint = prints.current()
@@ -52,7 +53,8 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
             HearingRuntime.state.collect { live ->
                 _state.update { ui -> ui.copy(live = live, printReady = ui.printReady || live.enrollmentEmbedding != null) }
                 val embedding = live.enrollmentEmbedding
-                if (embedding != null && HearingRuntime.voicePrint == null) {
+                if (embedding != null && embedding !== acceptedEnrollment) {
+                    acceptedEnrollment = embedding
                     acceptEnrollment(embedding)
                 }
             }
@@ -113,6 +115,10 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (HearingRuntime.snapshot().recording) return
+        if (mode != CaptureMode.ENROLL && HearingRuntime.voicePrint == null) {
+            _state.update { it.copy(modelMessage = "Сначала запишите голос специалиста.") }
+            return
+        }
         val context = getApplication<Application>()
         val intent = Intent(context, HearingCaptureService::class.java)
             .putExtra(HearingCaptureService.EXTRA_MODE, mode.name)
@@ -135,8 +141,9 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
         val result = CalibrationScore.score(CalibrationScript.turns, HearingRuntime.snapshot().segments)
         val wer = "ошибок по словам: ${"%.1f".format(result.wordErrorRate * 100)}%"
         val roles = result.roleAccuracy?.let { "точность ролей: ${"%.1f".format(it * 100)}%" } ?: "точность ролей: мало длинных реплик"
+        val unclear = "неясных длинных реплик: ${result.unclearSegments} из ${result.scoredSegments}"
         val latency = result.maxLatencyMs?.let { "самая долгая готовность текста: $it мс" } ?: "задержка ещё не измерена"
-        return "$wer. $roles. $latency. Порог этапа: не больше 15% ошибок, не меньше 90% ролей, текст не позже 1500 мс."
+        return "$wer. $roles. $unclear. $latency. Порог этапа: не больше 15% ошибок, не меньше 90% ролей, текст не позже 1500 мс."
     }
 
     private fun acceptEnrollment(embedding: FloatArray) {

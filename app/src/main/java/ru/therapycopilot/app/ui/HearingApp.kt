@@ -68,8 +68,8 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
-            Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady) { Text("Калибровка") }
-            Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady) { Text("Слушать разговор") }
+            Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady) { Text("Калибровка") }
+            Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady && state.printReady) { Text("Слушать разговор") }
         }
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
@@ -90,6 +90,7 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
         HearingScreen.CALIBRATE -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Двое читают текст на рабочем расстоянии от телефона. Сначала выберите источник микрофона.")
+            Text(if (state.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MicSource.entries.forEach { source ->
                     OutlinedButton(onClick = { viewModel.setSource(source) }) {
@@ -114,6 +115,7 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
                 Button(onClick = { startWithPermission(CaptureMode.CALIBRATE) }) { Text("Начать") }
             }
             Text(state.live.status)
+            if (!state.printReady) Text(state.modelMessage)
             if (!state.live.recording && state.live.segments.isNotEmpty()) {
                 Text(viewModel.calibrationSummary())
             }

@@ -106,44 +106,17 @@ class HearingCaptureService : Service() {
             for (i in 0 until read) floats[i] = buffer[i] / 32768f
             val chunk = if (read == floats.size) floats else floats.copyOf(read)
             engine.vad.acceptWaveform(chunk)
-            while (!engine.vad.empty()) {
-                val segment = engine.vad.front()
-                engine.vad.pop()
-                val endedAt = SystemClock.elapsedRealtime()
-                val samples = segment.samples
-                val duration = samples.size / 16_000f
-                speechSamples += samples.size
-                val text = engine.transcribe(samples)
-                val embedding = engine.embedding(samples)
-                if (mode == CaptureMode.ENROLL && embedding != null) {
-                    enroll += embedding
-                    val progress = (speechSamples / 16_000f / 25f).coerceAtMost(1f)
-                    HearingRuntime.update { it.copy(enrollmentProgress = progress) }
-                }
-                val print = HearingRuntime.voicePrint
-                val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
-                val role = if (mode == CaptureMode.ENROLL) {
-                    HeardRole.SPECIALIST
-                } else {
-                    RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
-                }
-                val latency = SystemClock.elapsedRealtime() - endedAt
-                val utterance = LiveUtterance(nextId++, role, text.ifBlank { "…" }, duration, latency, similarity)
-                HearingRuntime.update { current ->
-                    val kept = (current.utterances + utterance).takeLast(12)
-                    current.copy(
-                        utterances = kept,
-                        segments = current.segments + HeardSegment(role, text, duration, latency),
-                        status = "Идёт запись. Последняя реплика готова за $latency мс.",
-                    )
-                }
-                samples.fill(0f)
+            nextId = drain(engine, mode, enroll, nextId) { speechSamples += it }
+            if (mode == CaptureMode.ENROLL) {
+                val progress = (speechSamples / 16_000f / 25f).coerceAtMost(1f)
+                HearingRuntime.update { it.copy(enrollmentProgress = progress) }
             }
             if (mode == CaptureMode.ENROLL && SystemClock.elapsedRealtime() - started >= 30_000L && speechSamples >= 20 * 16_000) {
                 break
             }
         }
         engine.vad.flush()
+        drain(engine, mode, enroll, nextId) { speechSamples += it }
         if (mode == CaptureMode.ENROLL) {
             val averaged = RoleClassifier.average(enroll)
             HearingRuntime.update {
@@ -155,6 +128,48 @@ class HearingCaptureService : Service() {
                 )
             }
         }
+    }
+
+    private fun drain(
+        engine: SherpaEngine,
+        mode: CaptureMode,
+        enroll: MutableList<FloatArray>,
+        startId: Int,
+        onSpeech: (Int) -> Unit,
+    ): Int {
+        var nextId = startId
+        while (!engine.vad.empty()) {
+            val segment = engine.vad.front()
+            engine.vad.pop()
+            val endedAt = SystemClock.elapsedRealtime()
+            val samples = segment.samples
+            val duration = samples.size / 16_000f
+            onSpeech(samples.size)
+            val text = engine.transcribe(samples)
+            val embedding = engine.embedding(samples)
+            if (mode == CaptureMode.ENROLL && embedding != null) {
+                enroll += embedding
+            }
+            val print = HearingRuntime.voicePrint
+            val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
+            val role = if (mode == CaptureMode.ENROLL) {
+                HeardRole.SPECIALIST
+            } else {
+                RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
+            }
+            val latency = SystemClock.elapsedRealtime() - endedAt
+            val utterance = LiveUtterance(nextId++, role, text.ifBlank { "…" }, duration, latency, similarity)
+            HearingRuntime.update { current ->
+                val kept = (current.utterances + utterance).takeLast(12)
+                current.copy(
+                    utterances = kept,
+                    segments = current.segments + HeardSegment(role, text, duration, latency),
+                    status = "Идёт запись. Последняя реплика готова за $latency мс.",
+                )
+            }
+            samples.fill(0f)
+        }
+        return nextId
     }
 
     private fun openRecorder(source: MicSource): AudioRecord {

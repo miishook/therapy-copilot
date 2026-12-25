@@ -89,6 +89,39 @@ class SpeechCoreTest {
     }
 
     @Test
+    fun calibrationScoreKeepsRolesWhenVadSplitsATurn() {
+        val reference = listOf(
+            CalibrationTurn(HeardRole.SPECIALIST, "добрый день давайте прочитаем разговор"),
+            CalibrationTurn(HeardRole.INTERLOCUTOR, "хорошо я готов читать свою часть"),
+        )
+        val heard = listOf(
+            HeardSegment(HeardRole.SPECIALIST, "добрый день", 2.4f, 300),
+            HeardSegment(HeardRole.SPECIALIST, "давайте прочитаем разговор", 2.6f, 320),
+            HeardSegment(HeardRole.INTERLOCUTOR, "хорошо я готов", 2.2f, 280),
+            HeardSegment(HeardRole.INTERLOCUTOR, "читать свою часть", 2.1f, 290),
+        )
+        val result = CalibrationScore.score(reference, heard)
+        assertEquals(1.0, result.roleAccuracy!!, 0.0001)
+        assertEquals(4, result.scoredSegments)
+        assertEquals(0, result.unclearSegments)
+    }
+
+    @Test
+    fun calibrationScoreCountsUnclearLongSegments() {
+        val reference = listOf(
+            CalibrationTurn(HeardRole.SPECIALIST, "добрый день"),
+            CalibrationTurn(HeardRole.INTERLOCUTOR, "я пришел"),
+        )
+        val heard = listOf(
+            HeardSegment(HeardRole.UNCLEAR, "добрый день", 2.5f, 400),
+            HeardSegment(HeardRole.UNCLEAR, "я пришел", 2.2f, 500),
+        )
+        val result = CalibrationScore.score(reference, heard)
+        assertEquals(0.0, result.roleAccuracy!!, 0.0001)
+        assertEquals(2, result.unclearSegments)
+    }
+
+    @Test
     fun emptyReferenceWithoutHypothesisHasZeroError() {
         assertEquals(0.0, WordErrorRate.rate("", ""), 0.0)
         assertNull(CalibrationScore.score(emptyList(), emptyList()).roleAccuracy)
