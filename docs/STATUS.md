@@ -11,13 +11,14 @@
 - В итоговом манифесте offline нет `INTERNET`.
 - В обеих сборках нет `RECORD_AUDIO`.
 - Сетевой код GigaChat есть только в lab.
+- Проверка подключения больше не выполняет сеть на главном потоке Android.
 
 GitHub Actions:
 
 - Работа перенесена из `petrovpmv29-creator/therapy-copilot`, где Actions останавливались из-за блокировки оплаты.
 - Первый запуск в новом репозитории упал на шаге Android SDK: `setup-android@v3` искал снятый пакет `tools`.
 - Workflow обновлён: `setup-android@v4`.
-- Успешный запуск: https://github.com/miishook/therapy-copilot/actions/runs/51751505378
+- Успешный запуск с исправлением кнопки «Проверить подключение»: https://github.com/miishook/therapy-copilot/actions/runs/51766074229
 - Артефакты: `therapy-offline-debug` и `therapy-lab-debug`.
 
 Ещё не закрыто:
