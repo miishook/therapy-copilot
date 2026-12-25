@@ -41,7 +41,7 @@ class GigaChatClient(
 
     private suspend fun authorized(
         stillCurrent: () -> Boolean = { true },
-        call: (String) -> HttpTextResponse,
+        call: suspend (String) -> HttpTextResponse,
     ): HttpTextResponse {
         val firstToken = tokens.accessToken()
         val first = call(firstToken)

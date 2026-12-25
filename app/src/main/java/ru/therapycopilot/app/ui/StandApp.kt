@@ -222,8 +222,15 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
     OutlinedButton(onClick = { viewModel.setPlainJson(!state.cloud.plainJsonMode) }) {
         Text(if (state.cloud.plainJsonMode) "Формат: один JSON без схемы" else "Формат: схема JSON")
     }
-    Button(onClick = viewModel::checkConnection) { Text("Проверить подключение") }
-    state.connectionMessage?.let { Text(it) }
+    Button(
+        onClick = { viewModel.checkConnection(unsavedKeyInField = key.isNotBlank()) },
+        enabled = !state.connectionBusy,
+    ) {
+        Text(if (state.connectionBusy) "Проверяю подключение…" else "Проверить подключение")
+    }
+    state.connectionMessage?.let {
+        Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+    }
     OutlinedButton(onClick = viewModel::forgetKey) { Text("Забыть ключ") }
     Spacer(Modifier.height(8.dp))
     Text("Проверка подключения не отправляет диалог. Учебную подсказку запросите на стенде.")

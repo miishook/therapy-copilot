@@ -50,6 +50,7 @@ data class StandUiState(
     val canRetry: Boolean = false,
     val cloud: CloudStatus = CloudStatus(false, false, false, "", false, false),
     val connectionMessage: String? = null,
+    val connectionBusy: Boolean = false,
     val ratings: List<RatingRecord> = emptyList(),
     val metrics: List<MetricSlice> = emptyList(),
     val consentText: String = "",
@@ -141,7 +142,9 @@ class StandViewModel(
         _state.update { it.copy(busy = true, hiddenReason = null, hint = null) }
         viewModelScope.launch {
             val started = System.currentTimeMillis()
-            val result = pipeline.run(engine, context)
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                pipeline.run(engine, context)
+            }
             val latency = System.currentTimeMillis() - started
             val primary = !retry
             when (result) {
@@ -225,11 +228,28 @@ class StandViewModel(
         _state.update { it.copy(cloud = cloud.status(), engine = EngineKind.RULES, keyPresentMessage = "Ключ забыт.") }
     }
 
-    fun checkConnection() {
+    fun checkConnection(unsavedKeyInField: Boolean = false) {
+        if (_state.value.connectionBusy) return
+        if (unsavedKeyInField) {
+            _state.update {
+                it.copy(connectionMessage = "Сначала нажмите «Сохранить ключ», затем «Проверить подключение».")
+            }
+            return
+        }
+        if (!cloud.status().hasKey) {
+            _state.update {
+                it.copy(connectionMessage = "Ключ ещё не сохранён. Вставьте Authorization key и нажмите «Сохранить ключ».")
+            }
+            return
+        }
         viewModelScope.launch {
-            _state.update { it.copy(connectionMessage = "Проверяю подключение…") }
-            val message = cloud.checkConnection()
-            _state.update { it.copy(connectionMessage = message, cloud = cloud.status()) }
+            _state.update { it.copy(connectionBusy = true, connectionMessage = "Проверяю подключение…") }
+            val message = try {
+                cloud.checkConnection()
+            } catch (_: Exception) {
+                "Проверка не выполнена. Повторите ещё раз."
+            }
+            _state.update { it.copy(connectionBusy = false, connectionMessage = message, cloud = cloud.status()) }
         }
     }
 

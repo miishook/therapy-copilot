@@ -42,7 +42,7 @@ class GigaChatTokenProvider(
         refreshLocked()
     }
 
-    private fun refreshLocked(): String {
+    private suspend fun refreshLocked(): String {
         val key = authorizationKey()?.trim().orEmpty()
         if (key.isEmpty()) {
             throw GigaChatException.Auth("missing key")

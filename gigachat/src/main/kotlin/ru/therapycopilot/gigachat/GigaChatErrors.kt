@@ -21,7 +21,7 @@ fun userMessage(error: Throwable): String = when (error) {
     }
     is GigaChatException.Server -> "GigaChat временно недоступен."
     is GigaChatException.Timeout -> "GigaChat не ответил за отведённое время."
-    is GigaChatException.Network -> "Нет сети или защищённое соединение не установлено. HTTP не используется."
+    is GigaChatException.Network -> "Нет сети или защищённое соединение с GigaChat не установлено. Проверьте интернет на телефоне и повторите. HTTP не используется."
     is GigaChatException.ModelMissing -> "Выбранная модель недоступна. Выберите другую явно."
     is GigaChatException.SchemaUnsupported -> "Модель не приняла схему ответа. Можно явно переключить формат JSON."
     is GigaChatException.Protocol -> error.message ?: "Ответ GigaChat не разобран."

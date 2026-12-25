@@ -1,5 +1,7 @@
 package ru.therapycopilot.gigachat
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,7 +31,7 @@ class GigaChatHttp(
         .readTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
         .build()
 
-    fun oauth(authorizationKey: String): HttpTextResponse {
+    suspend fun oauth(authorizationKey: String): HttpTextResponse {
         requireAllowed(endpoints.oauthUrl)
         val request = Request.Builder()
             .url(endpoints.oauthUrl)
@@ -42,7 +44,7 @@ class GigaChatHttp(
         return execute(request)
     }
 
-    fun models(accessToken: String): HttpTextResponse {
+    suspend fun models(accessToken: String): HttpTextResponse {
         requireAllowed(endpoints.modelsUrl())
         val request = Request.Builder()
             .url(endpoints.modelsUrl())
@@ -53,7 +55,7 @@ class GigaChatHttp(
         return execute(request)
     }
 
-    fun chat(accessToken: String, jsonBody: String): HttpTextResponse {
+    suspend fun chat(accessToken: String, jsonBody: String): HttpTextResponse {
         requireAllowed(endpoints.chatUrl())
         val request = Request.Builder()
             .url(endpoints.chatUrl())
@@ -65,14 +67,14 @@ class GigaChatHttp(
         return execute(request)
     }
 
-    private fun execute(request: Request): HttpTextResponse {
+    private suspend fun execute(request: Request): HttpTextResponse = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).execute().use { response ->
                 if (response.isRedirect) {
                     throw GigaChatException.Network("Перенаправление отклонено")
                 }
                 val retry = response.header("Retry-After")?.toLongOrNull()
-                return HttpTextResponse(response.code, response.body?.string().orEmpty(), retry)
+                HttpTextResponse(response.code, response.body?.string().orEmpty(), retry)
             }
         } catch (error: SocketTimeoutException) {
             throw GigaChatException.Timeout("timeout")
