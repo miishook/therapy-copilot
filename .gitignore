@@ -11,3 +11,5 @@ captures/
 *.keystore
 *.jks
 secrets.properties
+app/libs/*.aar
+app/src/main/assets/speech/

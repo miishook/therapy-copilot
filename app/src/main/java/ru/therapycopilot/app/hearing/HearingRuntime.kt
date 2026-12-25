@@ -1,0 +1,62 @@
+package ru.therapycopilot.app.hearing
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import ru.therapycopilot.speech.HeardRole
+import ru.therapycopilot.speech.HeardSegment
+import ru.therapycopilot.speech.RoleThresholds
+
+enum class CaptureMode { IDLE, ENROLL, CALIBRATE, LISTEN }
+
+enum class MicSource(val titleRu: String) {
+    VOICE_RECOGNITION("VOICE_RECOGNITION"),
+    MIC("MIC"),
+}
+
+data class LiveUtterance(
+    val id: Int,
+    val role: HeardRole,
+    val text: String,
+    val durationSeconds: Float,
+    val latencyMs: Long,
+    val similarity: Float?,
+)
+
+data class HearingLiveState(
+    val recording: Boolean = false,
+    val mode: CaptureMode = CaptureMode.IDLE,
+    val source: MicSource = MicSource.VOICE_RECOGNITION,
+    val status: String = "Запись не идёт.",
+    val utterances: List<LiveUtterance> = emptyList(),
+    val segments: List<HeardSegment> = emptyList(),
+    val enrollmentProgress: Float = 0f,
+    val enrollmentEmbedding: FloatArray? = null,
+    val error: String? = null,
+)
+
+object HearingRuntime {
+    private val _state = MutableStateFlow(HearingLiveState())
+    val state: StateFlow<HearingLiveState> = _state
+
+    @Volatile
+    var thresholds: RoleThresholds = RoleThresholds()
+
+    @Volatile
+    var voicePrint: FloatArray? = null
+
+    fun snapshot(): HearingLiveState = _state.value
+
+    fun update(block: (HearingLiveState) -> HearingLiveState) {
+        _state.update(block)
+    }
+
+    fun resetLive(mode: CaptureMode, source: MicSource) {
+        _state.value = HearingLiveState(
+            recording = true,
+            mode = mode,
+            source = source,
+            status = "Идёт запись. Можно погасить экран.",
+        )
+    }
+}

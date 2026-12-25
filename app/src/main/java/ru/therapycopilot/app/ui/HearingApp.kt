@@ -1,0 +1,149 @@
+package ru.therapycopilot.app.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.therapycopilot.app.hearing.CaptureMode
+import ru.therapycopilot.app.hearing.HearingScreen
+import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.app.hearing.MicSource
+import ru.therapycopilot.speech.CalibrationScript
+import ru.therapycopilot.speech.HeardRole
+
+@Composable
+fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var pendingMode by remember { mutableStateOf<CaptureMode?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val mic = granted[Manifest.permission.RECORD_AUDIO] == true
+        val mode = pendingMode
+        pendingMode = null
+        if (mic && mode != null) viewModel.start(mode)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importArchive(uri)
+    }
+
+    fun startWithPermission(mode: CaptureMode) {
+        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val notifyGranted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (micGranted && notifyGranted) {
+            viewModel.start(mode)
+        } else {
+            pendingMode = mode
+            val needed = buildList {
+                add(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permissionLauncher.launch(needed.toTypedArray())
+        }
+    }
+
+    Text("Слух. Учебная запись. Звук не сохраняется.")
+    when (state.screen) {
+        HearingScreen.HOME -> {
+            OutlinedButton(onClick = onBackToStand) { Text("К стенду") }
+            Text(state.modelMessage)
+            Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
+            Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
+            Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
+            Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady) { Text("Калибровка") }
+            Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady) { Text("Слушать разговор") }
+        }
+        HearingScreen.ENROLL -> {
+            OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
+            Text("Прочитайте текст 20–30 секунд. Приложение запомнит голос специалиста.")
+            Text(CalibrationScript.enrollmentText)
+            OutlinedButton(onClick = { viewModel.setPersistPrint(!state.persistPrint) }) {
+                Text(if (state.persistPrint) "Сохранить отпечаток зашифрованным: да" else "Сохранить отпечаток зашифрованным: нет")
+            }
+            if (state.live.recording) {
+                Text(state.live.status)
+                Text("Набрано речи: ${(state.live.enrollmentProgress * 100).toInt()}%")
+                Button(onClick = viewModel::stop) { Text("Остановить") }
+            } else {
+                Button(onClick = { startWithPermission(CaptureMode.ENROLL) }) { Text("Начать") }
+                Text(state.live.status)
+            }
+        }
+        HearingScreen.CALIBRATE -> {
+            OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
+            Text("Двое читают текст на рабочем расстоянии от телефона. Сначала выберите источник микрофона.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MicSource.entries.forEach { source ->
+                    OutlinedButton(onClick = { viewModel.setSource(source) }) {
+                        Text(if (state.source == source) "Выбран ${source.titleRu}" else source.titleRu)
+                    }
+                }
+            }
+            Text(state.calibrationText)
+            Text("Порог специалиста: ${"%.2f".format(state.specialistMin)}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { viewModel.setThresholds(state.specialistMin - 0.05f, state.interlocutorMax) }) { Text("Ниже") }
+                OutlinedButton(onClick = { viewModel.setThresholds(state.specialistMin + 0.05f, state.interlocutorMax) }) { Text("Выше") }
+            }
+            Text("Порог собеседника: ${"%.2f".format(state.interlocutorMax)}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { viewModel.setThresholds(state.specialistMin, state.interlocutorMax - 0.05f) }) { Text("Ниже") }
+                OutlinedButton(onClick = { viewModel.setThresholds(state.specialistMin, state.interlocutorMax + 0.05f) }) { Text("Выше") }
+            }
+            if (state.live.recording) {
+                Button(onClick = viewModel::stop) { Text("Остановить") }
+            } else {
+                Button(onClick = { startWithPermission(CaptureMode.CALIBRATE) }) { Text("Начать") }
+            }
+            Text(state.live.status)
+            if (!state.live.recording && state.live.segments.isNotEmpty()) {
+                Text(viewModel.calibrationSummary())
+            }
+            UtteranceList(viewModel, state.live.utterances)
+        }
+        HearingScreen.LISTEN -> {
+            OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
+            Text("Нажмите «Начать» на открытом экране. Потом экран можно погасить: запись останется в уведомлении.")
+            if (state.live.recording) {
+                Button(onClick = viewModel::stop) { Text("Остановить") }
+            } else {
+                Button(onClick = { startWithPermission(CaptureMode.LISTEN) }) { Text("Начать") }
+            }
+            Text(state.live.status)
+            state.live.error?.let { Text(it) }
+            UtteranceList(viewModel, state.live.utterances)
+        }
+    }
+}
+
+@Composable
+private fun UtteranceList(viewModel: HearingViewModel, utterances: List<ru.therapycopilot.app.hearing.LiveUtterance>) {
+    utterances.forEach { line ->
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${line.role.titleRu}: ${line.text}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.SPECIALIST) }) { Text("Специалист") }
+                OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.INTERLOCUTOR) }) { Text("Собеседник") }
+                OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.UNCLEAR) }) { Text("Неясно") }
+            }
+        }
+    }
+}

@@ -25,8 +25,11 @@ jobs:
         with:
           packages: "platform-tools platforms;android-37.2 build-tools;36.0.0 build-tools;37.0.0"
 
+      - name: Speech dependencies
+        run: bash tools/fetch-speech-deps.sh
+
       - name: JVM tests
-        run: ./gradlew :hint-core:test :gigachat:test --stacktrace
+        run: ./gradlew :hint-core:test :gigachat:test :speech:test --stacktrace
 
       - name: Assemble debug APKs
         run: ./gradlew :app:assembleOfflineDebug :app:assembleLabDebug --stacktrace
@@ -48,8 +51,12 @@ jobs:
             echo "lab APK must request INTERNET"
             exit 1
           fi
-          if grep -q "android.permission.RECORD_AUDIO" /tmp/offline-perms.txt /tmp/lab-perms.txt; then
-            echo "stage 0 APK must not request microphone"
+          if ! grep -q "android.permission.RECORD_AUDIO" /tmp/offline-perms.txt; then
+            echo "offline APK must request microphone on stage 1"
+            exit 1
+          fi
+          if ! grep -q "android.permission.RECORD_AUDIO" /tmp/lab-perms.txt; then
+            echo "lab APK must request microphone on stage 1"
             exit 1
           fi
 

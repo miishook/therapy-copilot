@@ -42,7 +42,7 @@ fun TherapyTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun StandApp(viewModel: StandViewModel) {
+fun StandApp(viewModel: StandViewModel, onOpenHearing: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -58,7 +58,7 @@ fun StandApp(viewModel: StandViewModel) {
                 Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
             }
             when (state.screen) {
-                StandScreen.HOME -> HomeScreen(viewModel, state)
+                StandScreen.HOME -> HomeScreen(viewModel, state, onOpenHearing)
                 StandScreen.DIALOG -> DialogScreen(viewModel, state)
                 StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
                 StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
@@ -69,8 +69,9 @@ fun StandApp(viewModel: StandViewModel) {
 }
 
 @Composable
-private fun HomeScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState) {
+private fun HomeScreen(viewModel: StandViewModel, state: ru.therapycopilot.app.StandUiState, onOpenHearing: () -> Unit) {
     Text("Стенд", style = MaterialTheme.typography.headlineSmall)
+    OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
     Text("Сначала оцените GigaChat-2-Pro. Модель GigaChat-2 можно сравнить отдельно, название на карточке будет скрыто.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Approach.entries.forEach { approach ->
