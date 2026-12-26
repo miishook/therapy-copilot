@@ -44,6 +44,17 @@ object RoleClassifier {
         return (dot / denom).toFloat()
     }
 
+    fun suggest(specialist: List<Float>, interlocutor: List<Float>): RoleThresholds? {
+        if (specialist.size < 2 || interlocutor.size < 2) return null
+        val specialistFloor = specialist.min()
+        val interlocutorCeiling = interlocutor.max()
+        if (specialistFloor < interlocutorCeiling + 0.08f) return null
+        val middle = (specialistFloor + interlocutorCeiling) / 2f
+        val specialistMin = (middle + 0.02f).coerceIn(0.40f, 0.85f)
+        val interlocutorMax = (middle - 0.02f).coerceIn(0.10f, specialistMin - 0.05f)
+        return RoleThresholds(specialistMin = specialistMin, interlocutorMax = interlocutorMax)
+    }
+
     fun average(embeddings: List<FloatArray>): FloatArray? {
         if (embeddings.isEmpty()) return null
         val dim = embeddings.first().size

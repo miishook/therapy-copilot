@@ -122,6 +122,27 @@ class SpeechCoreTest {
     }
 
     @Test
+    fun thresholdSuggestionSeparatesTwoVoices() {
+        val suggested = RoleClassifier.suggest(
+            specialist = listOf(0.72f, 0.68f, 0.70f),
+            interlocutor = listOf(0.18f, 0.22f, 0.15f),
+        )
+        assertTrue(suggested != null)
+        assertTrue(suggested!!.specialistMin > suggested.interlocutorMax)
+        assertEquals(HeardRole.SPECIALIST, RoleClassifier.classify(0.68f, 2.4f, overlap = false, suggested))
+        assertEquals(HeardRole.INTERLOCUTOR, RoleClassifier.classify(0.22f, 2.4f, overlap = false, suggested))
+    }
+
+    @Test
+    fun thresholdSuggestionRejectsOverlappingVoices() {
+        val suggested = RoleClassifier.suggest(
+            specialist = listOf(0.48f, 0.51f),
+            interlocutor = listOf(0.46f, 0.50f),
+        )
+        assertNull(suggested)
+    }
+
+    @Test
     fun emptyReferenceWithoutHypothesisHasZeroError() {
         assertEquals(0.0, WordErrorRate.rate("", ""), 0.0)
         assertNull(CalibrationScore.score(emptyList(), emptyList()).roleAccuracy)

@@ -10,6 +10,7 @@ data class HeardSegment(
     val text: String,
     val durationSeconds: Float,
     val latencyMs: Long,
+    val similarity: Float? = null,
 )
 
 data class CalibrationResult(
@@ -47,7 +48,23 @@ object CalibrationScore {
         )
     }
 
-    private fun expectedRoles(reference: List<CalibrationTurn>, heard: List<HeardSegment>): List<HeardRole?> {
+    fun suggestThresholds(reference: List<CalibrationTurn>, heard: List<HeardSegment>): RoleThresholds? {
+        val expected = expectedRoles(reference, heard)
+        val specialist = ArrayList<Float>()
+        val interlocutor = ArrayList<Float>()
+        heard.forEachIndexed { index, segment ->
+            val similarity = segment.similarity ?: return@forEachIndexed
+            if (segment.durationSeconds < 2f) return@forEachIndexed
+            when (expected[index]) {
+                HeardRole.SPECIALIST -> specialist += similarity
+                HeardRole.INTERLOCUTOR -> interlocutor += similarity
+                else -> Unit
+            }
+        }
+        return RoleClassifier.suggest(specialist, interlocutor)
+    }
+
+    internal fun expectedRoles(reference: List<CalibrationTurn>, heard: List<HeardSegment>): List<HeardRole?> {
         val refWords = ArrayList<Pair<String, HeardRole>>()
         for (turn in reference) {
             for (word in WordErrorRate.normalize(turn.text)) {

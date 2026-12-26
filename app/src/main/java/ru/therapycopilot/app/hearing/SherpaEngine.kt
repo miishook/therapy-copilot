@@ -25,7 +25,7 @@ class SherpaEngine(modelRoot: File) {
                 ),
                 tokens = File(modelRoot, "tokens.txt").absolutePath,
                 modelType = "nemo_transducer",
-                numThreads = 2,
+                numThreads = 4,
                 provider = "cpu",
             ),
         ),
@@ -52,7 +52,7 @@ class SherpaEngine(modelRoot: File) {
         assetManager = null,
         config = SpeakerEmbeddingExtractorConfig(
             model = File(modelRoot, "speaker.onnx").absolutePath,
-            numThreads = 1,
+            numThreads = 2,
             debug = false,
             provider = "cpu",
         ),

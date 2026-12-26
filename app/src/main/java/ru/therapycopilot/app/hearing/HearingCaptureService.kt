@@ -18,6 +18,8 @@ import androidx.core.app.NotificationCompat
 import ru.therapycopilot.speech.HeardRole
 import ru.therapycopilot.speech.HeardSegment
 import ru.therapycopilot.speech.RoleClassifier
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class HearingCaptureService : Service() {
@@ -94,61 +96,108 @@ class HearingCaptureService : Service() {
     }
 
     private fun loop(engine: SherpaEngine, record: AudioRecord, mode: CaptureMode) {
-        val buffer = ShortArray(512)
-        val floats = FloatArray(512)
+        val pending = LinkedBlockingQueue<PendingSegment>()
         val enroll = ArrayList<FloatArray>()
-        var speechSamples = 0
-        var nextId = 1
-        val started = SystemClock.elapsedRealtime()
-        while (running) {
-            val read = record.read(buffer, 0, buffer.size)
-            if (read <= 0) continue
-            for (i in 0 until read) floats[i] = buffer[i] / 32768f
-            val chunk = if (read == floats.size) floats else floats.copyOf(read)
-            engine.vad.acceptWaveform(chunk)
-            nextId = drain(engine, mode, enroll, nextId) { speechSamples += it }
-            if (mode == CaptureMode.ENROLL) {
-                val progress = (speechSamples / 16_000f / 25f).coerceAtMost(1f)
-                HearingRuntime.update { it.copy(enrollmentProgress = progress) }
-            }
-            if (mode == CaptureMode.ENROLL && SystemClock.elapsedRealtime() - started >= 30_000L && speechSamples >= 20 * 16_000) {
-                break
+        val enrollAudio = ArrayList<Float>()
+        var decoderDone = false
+        val decoder = thread(name = "hearing-decode") {
+            try {
+                decodeLoop(engine, mode, pending, enroll, enrollAudio) { decoderDone }
+            } finally {
+                decoderDone = true
             }
         }
-        engine.vad.flush()
-        drain(engine, mode, enroll, nextId) { speechSamples += it }
+        val buffer = ShortArray(512)
+        val floats = FloatArray(512)
+        var speechSamples = 0
+        val started = SystemClock.elapsedRealtime()
+        try {
+            while (running) {
+                val read = record.read(buffer, 0, buffer.size)
+                if (read <= 0) continue
+                for (i in 0 until read) floats[i] = buffer[i] / 32768f
+                val chunk = if (read == floats.size) floats else floats.copyOf(read)
+                engine.vad.acceptWaveform(chunk)
+                speechSamples += enqueueReady(engine, pending, trailingSilenceMs = SILENCE_MS)
+                if (mode == CaptureMode.ENROLL) {
+                    val progress = (speechSamples / 16_000f / 25f).coerceAtMost(1f)
+                    HearingRuntime.update { it.copy(enrollmentProgress = progress) }
+                }
+                if (mode == CaptureMode.ENROLL && SystemClock.elapsedRealtime() - started >= 30_000L && speechSamples >= 20 * 16_000) {
+                    break
+                }
+            }
+            engine.vad.flush()
+            enqueueReady(engine, pending, trailingSilenceMs = 0)
+        } finally {
+            pending.put(PendingSegment.END)
+            decoder.join(20_000)
+        }
         if (mode == CaptureMode.ENROLL) {
-            val averaged = RoleClassifier.average(enroll)
+            val fromSpeech = if (enrollAudio.size >= 16_000) {
+                engine.embedding(enrollAudio.toFloatArray())
+            } else {
+                null
+            }
+            val print = fromSpeech ?: RoleClassifier.average(enroll)
+            enrollAudio.clear()
             HearingRuntime.update {
                 it.copy(
                     recording = false,
-                    enrollmentEmbedding = averaged,
+                    enrollmentEmbedding = print,
                     enrollmentProgress = 1f,
-                    status = if (averaged == null) "Голоса мало для отпечатка. Прочитайте текст ещё раз." else "Отпечаток голоса готов.",
+                    status = if (print == null) "Голоса мало для отпечатка. Прочитайте текст ещё раз." else "Отпечаток голоса готов.",
                 )
             }
         }
     }
 
-    private fun drain(
+    private fun enqueueReady(
         engine: SherpaEngine,
-        mode: CaptureMode,
-        enroll: MutableList<FloatArray>,
-        startId: Int,
-        onSpeech: (Int) -> Unit,
+        pending: LinkedBlockingQueue<PendingSegment>,
+        trailingSilenceMs: Int,
     ): Int {
-        var nextId = startId
+        var speechSamples = 0
         while (!engine.vad.empty()) {
             val segment = engine.vad.front()
             engine.vad.pop()
-            val endedAt = SystemClock.elapsedRealtime()
-            val samples = segment.samples
+            val samples = segment.samples.copyOf()
+            speechSamples += samples.size
+            val speechEndedAt = SystemClock.elapsedRealtime() - trailingSilenceMs
+            pending.put(PendingSegment(samples, speechEndedAt))
+            segment.samples.fill(0f)
+        }
+        return speechSamples
+    }
+
+    private fun decodeLoop(
+        engine: SherpaEngine,
+        mode: CaptureMode,
+        pending: LinkedBlockingQueue<PendingSegment>,
+        enroll: MutableList<FloatArray>,
+        enrollAudio: MutableList<Float>,
+        stopped: () -> Boolean,
+    ) {
+        var nextId = 1
+        while (true) {
+            val item = pending.poll(200, TimeUnit.MILLISECONDS)
+            if (item == null) {
+                if (stopped() && pending.isEmpty()) break
+                continue
+            }
+            if (item.end) break
+            val samples = item.samples
             val duration = samples.size / 16_000f
-            onSpeech(samples.size)
             val text = engine.transcribe(samples)
+            val latency = SystemClock.elapsedRealtime() - item.speechEndedAt
             val embedding = engine.embedding(samples)
-            if (mode == CaptureMode.ENROLL && embedding != null) {
-                enroll += embedding
+            if (mode == CaptureMode.ENROLL) {
+                if (embedding != null) enroll += embedding
+                if (enrollAudio.size < 30 * 16_000) {
+                    val room = 30 * 16_000 - enrollAudio.size
+                    val take = minOf(room, samples.size)
+                    for (i in 0 until take) enrollAudio += samples[i]
+                }
             }
             val print = HearingRuntime.voicePrint
             val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
@@ -157,19 +206,27 @@ class HearingCaptureService : Service() {
             } else {
                 RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
             }
-            val latency = SystemClock.elapsedRealtime() - endedAt
             val utterance = LiveUtterance(nextId++, role, text.ifBlank { "…" }, duration, latency, similarity)
             HearingRuntime.update { current ->
                 val kept = (current.utterances + utterance).takeLast(12)
                 current.copy(
                     utterances = kept,
-                    segments = current.segments + HeardSegment(role, text, duration, latency),
+                    segments = current.segments + HeardSegment(role, text, duration, latency, similarity),
                     status = "Идёт запись. Последняя реплика готова за $latency мс.",
                 )
             }
             samples.fill(0f)
         }
-        return nextId
+    }
+
+    private data class PendingSegment(
+        val samples: FloatArray,
+        val speechEndedAt: Long,
+        val end: Boolean = false,
+    ) {
+        companion object {
+            val END = PendingSegment(FloatArray(0), 0L, end = true)
+        }
     }
 
     private fun openRecorder(source: MicSource): AudioRecord {
@@ -184,7 +241,7 @@ class HearingCaptureService : Service() {
             16_000,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(min, 16_000),
+            maxOf(min, 16_000 * 2 * 3),
         )
         val manager = getSystemService(AudioManager::class.java)
         manager.mode = AudioManager.MODE_NORMAL
@@ -198,7 +255,7 @@ class HearingCaptureService : Service() {
 
     private fun stopCapture() {
         running = false
-        worker?.join(1_500)
+        worker?.join(20_000)
         worker = null
         releaseWakeLock()
     }
@@ -227,5 +284,6 @@ class HearingCaptureService : Service() {
         const val EXTRA_SOURCE = "source"
         private const val CHANNEL_ID = "hearing"
         private const val NOTIFICATION_ID = 17
+        private const val SILENCE_MS = 350
     }
 }

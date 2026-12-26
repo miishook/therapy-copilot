@@ -118,6 +118,7 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
             if (!state.printReady) Text(state.modelMessage)
             if (!state.live.recording && state.live.segments.isNotEmpty()) {
                 Text(viewModel.calibrationSummary())
+                OutlinedButton(onClick = viewModel::applySuggestedThresholds) { Text("Поставить предложенные пороги") }
             }
             UtteranceList(viewModel, state.live.utterances)
         }
@@ -140,7 +141,8 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
 private fun UtteranceList(viewModel: HearingViewModel, utterances: List<ru.therapycopilot.app.hearing.LiveUtterance>) {
     utterances.forEach { line ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${line.role.titleRu}: ${line.text}")
+            val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
+            Text("${line.role.titleRu}: ${line.text}$score")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.SPECIALIST) }) { Text("Специалист") }
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.INTERLOCUTOR) }) { Text("Собеседник") }

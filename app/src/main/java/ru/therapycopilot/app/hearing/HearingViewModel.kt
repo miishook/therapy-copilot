@@ -143,7 +143,18 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
         val roles = result.roleAccuracy?.let { "точность ролей: ${"%.1f".format(it * 100)}%" } ?: "точность ролей: мало длинных реплик"
         val unclear = "неясных длинных реплик: ${result.unclearSegments} из ${result.scoredSegments}"
         val latency = result.maxLatencyMs?.let { "самая долгая готовность текста: $it мс" } ?: "задержка ещё не измерена"
-        return "$wer. $roles. $unclear. $latency. Порог этапа: не больше 15% ошибок, не меньше 90% ролей, текст не позже 1500 мс."
+        val suggestion = CalibrationScore.suggestThresholds(CalibrationScript.turns, HearingRuntime.snapshot().segments)
+        val hint = if (suggestion == null) {
+            "Пороги по этой записи подобрать нельзя: голоса слишком похожи или длинных реплик мало."
+        } else {
+            "По этой записи можно поставить порог специалиста ${"%.2f".format(suggestion.specialistMin)} и порог собеседника ${"%.2f".format(suggestion.interlocutorMax)}. После этого калибровку нужно пройти ещё раз."
+        }
+        return "$wer. $roles. $unclear. $latency. $hint Порог этапа: не больше 15% ошибок, не меньше 90% ролей, текст не позже 1500 мс."
+    }
+
+    fun applySuggestedThresholds() {
+        val suggestion = CalibrationScore.suggestThresholds(CalibrationScript.turns, HearingRuntime.snapshot().segments) ?: return
+        setThresholds(suggestion.specialistMin, suggestion.interlocutorMax)
     }
 
     private fun acceptEnrollment(embedding: FloatArray) {
