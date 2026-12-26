@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,10 +32,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val screenshots = ScreenshotStore(this)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             TherapyTheme {
                 var hearing by remember { mutableStateOf(false) }
+                var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
+                LaunchedEffect(screenshotsAllowed) {
+                    if (screenshotsAllowed) {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                val setScreenshots: (Boolean) -> Unit = { allowed ->
+                    screenshots.setAllowed(allowed)
+                    screenshotsAllowed = allowed
+                }
                 if (hearing) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
@@ -44,11 +58,21 @@ class MainActivity : ComponentActivity() {
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            HearingApp(hearingViewModel) { hearing = false }
+                            HearingApp(
+                                viewModel = hearingViewModel,
+                                screenshotsAllowed = screenshotsAllowed,
+                                onScreenshotsAllowed = setScreenshots,
+                                onBackToStand = { hearing = false },
+                            )
                         }
                     }
                 } else {
-                    StandApp(viewModel) { hearing = true }
+                    StandApp(
+                        viewModel = viewModel,
+                        screenshotsAllowed = screenshotsAllowed,
+                        onScreenshotsAllowed = setScreenshots,
+                        onOpenHearing = { hearing = true },
+                    )
                 }
             }
         }

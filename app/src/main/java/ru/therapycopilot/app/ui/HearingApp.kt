@@ -30,7 +30,12 @@ import ru.therapycopilot.speech.CalibrationScript
 import ru.therapycopilot.speech.HeardRole
 
 @Composable
-fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
+fun HearingApp(
+    viewModel: HearingViewModel,
+    screenshotsAllowed: Boolean,
+    onScreenshotsAllowed: (Boolean) -> Unit,
+    onBackToStand: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingMode by remember { mutableStateOf<CaptureMode?>(null) }
@@ -64,6 +69,9 @@ fun HearingApp(viewModel: HearingViewModel, onBackToStand: () -> Unit) {
     when (state.screen) {
         HearingScreen.HOME -> {
             OutlinedButton(onClick = onBackToStand) { Text("К стенду") }
+            OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
+                Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
+            }
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
