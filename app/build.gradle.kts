@@ -17,7 +17,10 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1-stage0"
+        versionName = "0.2-stage1"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     flavorDimensions += "channel"
@@ -50,6 +53,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += listOf("onnx")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -58,6 +65,8 @@ android {
 
 dependencies {
     implementation(project(":hint-core"))
+    implementation(project(":speech"))
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     "labImplementation"(project(":gigachat"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
