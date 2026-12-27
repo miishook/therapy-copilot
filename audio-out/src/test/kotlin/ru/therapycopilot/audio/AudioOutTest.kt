@@ -83,6 +83,14 @@ class AudioOutTest {
     }
 
     @Test
+    fun duckingDoesNotCountAsRouteLoss() {
+        assertTrue(FocusPolicy.interruptsCue(FocusPolicy.LOSS))
+        assertTrue(FocusPolicy.interruptsCue(FocusPolicy.LOSS_TRANSIENT))
+        assertFalse(FocusPolicy.interruptsCue(FocusPolicy.LOSS_TRANSIENT_CAN_DUCK))
+        assertFalse(FocusPolicy.interruptsCue(1))
+    }
+
+    @Test
     fun voiceStartsOffAndProbeEnablesIt() {
         val gate = CueGate()
         assertFalse(gate.voiceAllowed)

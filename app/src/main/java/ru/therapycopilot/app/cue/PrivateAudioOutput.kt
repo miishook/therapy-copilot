@@ -11,7 +11,9 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import ru.therapycopilot.app.hearing.MediaRouteKeeper
 import ru.therapycopilot.audio.AndroidOutputTypes
+import ru.therapycopilot.audio.FocusPolicy
 import ru.therapycopilot.audio.OutputDevice
 import ru.therapycopilot.audio.OutputKind
 import ru.therapycopilot.audio.OutputPolicy
@@ -33,6 +35,7 @@ data class PlayResult(
 class PrivateAudioOutput(
     context: Context,
     private val onRouteLost: () -> Unit,
+    private val onDevicesChanged: () -> Unit = {},
 ) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val cancelled = AtomicBoolean(false)
@@ -42,9 +45,16 @@ class PrivateAudioOutput(
         private set
 
     private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            keepMediaRoute()
+            onDevicesChanged()
+        }
+
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-            val current = confirmed ?: return
-            if (removedDevices.any { it.id == current.id }) {
+            val current = confirmed
+            keepMediaRoute()
+            onDevicesChanged()
+            if (current != null && removedDevices.any { it.id == current.id }) {
                 stopAndClear()
                 confirmed = null
                 onRouteLost()
@@ -53,10 +63,7 @@ class PrivateAudioOutput(
     }
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS ||
-            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
-            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
-        ) {
+        if (FocusPolicy.interruptsCue(change)) {
             stopAndClear()
             confirmed = null
             onRouteLost()
@@ -69,14 +76,20 @@ class PrivateAudioOutput(
         .build()
 
     init {
-        audioManager.mode = AudioManager.MODE_NORMAL
+        keepMediaRoute()
         audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
     }
 
-    fun listHeadsets(): List<OutputDevice> =
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    fun keepMediaRoute() {
+        MediaRouteKeeper.keepMediaPlayback(audioManager)
+    }
+
+    fun listHeadsets(): List<OutputDevice> {
+        keepMediaRoute()
+        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .map { it.toOutput() }
             .filter { it.kind == OutputKind.HEADSET }
+    }
 
     fun listRejected(): List<OutputDevice> =
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -108,6 +121,7 @@ class PrivateAudioOutput(
         }
         cancelled.set(false)
         playing.set(true)
+        keepMediaRoute()
         val focus = audioManager.requestAudioFocus(focusRequest)
         if (focus != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             playing.set(false)

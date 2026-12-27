@@ -26,6 +26,7 @@ import ru.therapycopilot.app.BuildConfig
 import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.CaptureMode
 import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.audio.AndroidOutputTypes
 import ru.therapycopilot.audio.OutputPolicy
 import ru.therapycopilot.hint.engine.EngineKind
 import ru.therapycopilot.hint.model.Approach
@@ -124,6 +125,9 @@ fun CueScreen(
     Text("Наушники")
     if (cue.devices.isEmpty()) {
         Text("Подходящий наушник не найден. Колонка, автомобиль и неизвестный выход не выбираются.")
+        if (cue.rejected.any { it.type == AndroidOutputTypes.BLUETOOTH_SCO }) {
+            Text("Наушник сейчас в телефонном режиме. Отключите его и подключите снова, затем повторите проверку звука.")
+        }
     }
     cue.devices.forEach { device ->
         OutlinedButton(onClick = { cueViewModel.selectDevice(device) }, modifier = Modifier.fillMaxWidth()) {

@@ -497,13 +497,16 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                 status = message,
             )
         }
+        refreshDevices()
     }
 
     private fun ensureOutput() {
         if (output != null) return
-        output = PrivateAudioOutput(getApplication()) {
-            viewModelScope.launch { onRouteLostFromSystem() }
-        }
+        output = PrivateAudioOutput(
+            getApplication(),
+            onRouteLost = { viewModelScope.launch { onRouteLostFromSystem() } },
+            onDevicesChanged = { viewModelScope.launch { refreshDevices() } },
+        )
     }
 
     private fun ensureMedia() {

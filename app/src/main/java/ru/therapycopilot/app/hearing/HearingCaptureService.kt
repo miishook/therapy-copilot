@@ -79,6 +79,7 @@ class HearingCaptureService : Service() {
                     throw IllegalStateException("Микрофон не открылся")
                 }
                 record.startRecording()
+                keepBuiltInMic(record)
                 loop(loaded, record, mode)
             } catch (error: Exception) {
                 HearingRuntime.update {
@@ -346,13 +347,23 @@ class HearingCaptureService : Service() {
             maxOf(min, 16_000 * 2 * 3),
         )
         val manager = getSystemService(AudioManager::class.java)
-        manager.mode = AudioManager.MODE_NORMAL
+        MediaRouteKeeper.keepMediaPlayback(manager)
+        preferBuiltInMic(record, manager)
+        return record
+    }
+
+    private fun keepBuiltInMic(record: AudioRecord) {
+        val manager = getSystemService(AudioManager::class.java)
+        MediaRouteKeeper.keepMediaPlayback(manager)
+        preferBuiltInMic(record, manager)
+    }
+
+    private fun preferBuiltInMic(record: AudioRecord, manager: AudioManager) {
         val builtIn = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
         if (builtIn != null) {
             record.preferredDevice = builtIn
         }
-        return record
     }
 
     private fun stopCapture() {

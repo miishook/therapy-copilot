@@ -106,6 +106,15 @@ object OutputPolicy {
     const val ROUTE_WAIT_MS = 1_500L
 }
 
+object FocusPolicy {
+    const val LOSS = -1
+    const val LOSS_TRANSIENT = -2
+    const val LOSS_TRANSIENT_CAN_DUCK = -3
+
+    fun interruptsCue(change: Int): Boolean =
+        change == LOSS || change == LOSS_TRANSIENT
+}
+
 enum class RouteDecision {
     MATCH,
     WAIT,
