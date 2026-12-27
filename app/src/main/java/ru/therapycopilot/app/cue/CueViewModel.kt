@@ -137,11 +137,19 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         val player = output ?: return
         val devices = player.listHeadsets()
         val rejected = player.listRejected()
-        val selected = _state.value.selected?.let { current -> devices.firstOrNull { it.id == current.id } }
-        if (selected == null && _state.value.selected != null) {
+        val current = _state.value.selected
+        val matched = current?.let { chosen -> devices.firstOrNull { OutputPolicy.sameHeadset(chosen, it) } }
+        if (current != null && matched == null) {
+            _state.update { it.copy(devices = devices, rejected = rejected) }
             loseRoute("Наушник отключён. Нужна новая проверка звука.")
+            return
         }
-        _state.update { it.copy(devices = devices, rejected = rejected, selected = selected ?: it.selected?.takeIf { chosen -> devices.any { device -> device.id == chosen.id } }) }
+        if (current != null && matched != null && matched.id != current.id) {
+            _state.update { it.copy(devices = devices, rejected = rejected) }
+            loseRoute("Наушник снова подключён. Выберите его и повторите проверку звука.")
+            return
+        }
+        _state.update { it.copy(devices = devices, rejected = rejected, selected = matched) }
     }
 
     fun selectDevice(device: OutputDevice) {
@@ -347,11 +355,11 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         }
         rememberHint(hint)
         val spoken = spokenText(hint) ?: run {
-            _state.update { it.copy(status = "Подсказка на экране. Эту метку вслух не произносят.") }
+            _state.update { it.copy(status = "Подсказка на экране. Эту метку вслух не произносят. Медиана не изменилась.") }
             return
         }
         if (!gate.voiceAllowed || !gate.stillCurrent(token)) {
-            _state.update { it.copy(status = "Подсказка на экране. Голос выключен.") }
+            _state.update { it.copy(status = "Подсказка на экране. Голос выключен. Медиана не изменилась.") }
             return
         }
         val pause = waitForPause(token)
@@ -378,7 +386,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        if (!gate.stillCurrent(token) || HearingRuntime.snapshot().speaking) {
+        if (!gate.stillCurrent(token) || HearingRuntime.snapshot().let { it.recording && it.speaking }) {
             audio.samples.fill(0f)
             _state.update { it.copy(status = "Речь возобновилась. Озвучка отменена и не повторяется.") }
             return
@@ -388,7 +396,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             HearingRuntime.playbackActive = true
             try {
                 player.play(audio) {
-                    !gate.stillCurrent(token) || HearingRuntime.snapshot().speaking
+                    !gate.stillCurrent(token) || HearingRuntime.snapshot().let { it.recording && it.speaking }
                 }.also { result ->
                     if (result.outcome == PlayOutcome.PLAYED) soundAt = SystemClock.elapsedRealtime()
                 }
@@ -425,7 +433,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         while (true) {
             val decision = PauseGate.decide(
                 elapsedMs = SystemClock.elapsedRealtime() - started,
-                speechActive = HearingRuntime.snapshot().speaking,
+                speechActive = HearingRuntime.snapshot().let { it.recording && it.speaking },
                 cancelled = !gate.stillCurrent(token),
             )
             if (decision != null) return decision

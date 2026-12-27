@@ -1,6 +1,12 @@
 package ru.therapycopilot.app.cue
 
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -8,6 +14,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -37,6 +44,7 @@ class PrivateAudioOutput(
     private val onRouteLost: () -> Unit,
     private val onDevicesChanged: () -> Unit = {},
 ) {
+    private val appContext = context.applicationContext
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val cancelled = AtomicBoolean(false)
     private val playing = AtomicBoolean(false)
@@ -44,17 +52,32 @@ class PrivateAudioOutput(
     @Volatile var confirmed: OutputDevice? = null
         private set
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            keepMediaRoute()
+            onDevicesChanged()
+            mainHandler.postDelayed({ onDevicesChanged() }, 400)
+            mainHandler.postDelayed({ onDevicesChanged() }, 1_200)
+            mainHandler.postDelayed({ onDevicesChanged() }, 2_500)
+        }
+    }
+
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             keepMediaRoute()
             onDevicesChanged()
+            mainHandler.postDelayed({ onDevicesChanged() }, 800)
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             val current = confirmed
             keepMediaRoute()
             onDevicesChanged()
-            if (current != null && removedDevices.any { it.id == current.id }) {
+            if (current != null && removedDevices.any { removed ->
+                    removed.id == current.id || sameOutput(removed, current)
+                }
+            ) {
                 stopAndClear()
                 confirmed = null
                 onRouteLost()
@@ -77,7 +100,18 @@ class PrivateAudioOutput(
 
     init {
         keepMediaRoute()
-        audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+        val filter = IntentFilter().apply {
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            appContext.registerReceiver(bluetoothReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            appContext.registerReceiver(bluetoothReceiver, filter)
+        }
     }
 
     fun keepMediaRoute() {
@@ -111,7 +145,7 @@ class PrivateAudioOutput(
         if (!OutputPolicy.allowed(target.type)) {
             return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(target.type))
         }
-        val device = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == target.id }
+        val device = findOutput(target)
             ?: return PlayResult(
                 PlayOutcome.SCREEN_ONLY,
                 "Выбранный наушник больше не виден. Подключите его и выберите снова.",
@@ -180,7 +214,9 @@ class PrivateAudioOutput(
         stopAndClear()
         confirmed = null
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
-        audioManager.abandonAudioFocusRequest(focusRequest)
+        runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
+        mainHandler.removeCallbacksAndMessages(null)
+        runCatching { appContext.unregisterReceiver(bluetoothReceiver) }
     }
 
     private fun awaitHeadset(
@@ -203,6 +239,8 @@ class PrivateAudioOutput(
                 actualId = routed?.id,
                 actualType = routed?.type,
                 elapsedMs = SystemClock.elapsedRealtime() - started,
+                confirmedName = target.name,
+                actualName = routed?.let { outputName(it) },
             )
             when (decision) {
                 RouteDecision.MATCH -> return null
@@ -212,8 +250,7 @@ class PrivateAudioOutput(
                 }
                 RouteDecision.WAIT -> {
                     if (!nudged && SystemClock.elapsedRealtime() - started > 400) {
-                        val fresh = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                            .firstOrNull { it.id == target.id }
+                        val fresh = findOutput(target)
                         if (fresh != null) track.setPreferredDevice(fresh)
                         nudged = true
                     }
@@ -226,7 +263,20 @@ class PrivateAudioOutput(
 
     private fun routeOk(track: AudioTrack, target: OutputDevice): Boolean {
         val routed = track.routedDevice ?: return false
-        return OutputPolicy.routeMatches(target.id, target.type, routed.id, routed.type)
+        return OutputPolicy.routeMatches(
+            target.id,
+            target.type,
+            routed.id,
+            routed.type,
+            target.name,
+            outputName(routed),
+        )
+    }
+
+    fun findOutput(target: OutputDevice): AudioDeviceInfo? {
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return outputs.firstOrNull { it.id == target.id && OutputPolicy.allowed(it.type) }
+            ?: outputs.firstOrNull { OutputPolicy.allowed(it.type) && it.type == target.type && outputName(it) == target.name }
     }
 
     private fun buildTrack(sampleRate: Int): AudioTrack {
@@ -276,9 +326,14 @@ class PrivateAudioOutput(
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
+    private fun sameOutput(info: AudioDeviceInfo, target: OutputDevice): Boolean =
+        OutputPolicy.allowed(info.type) && info.type == target.type && outputName(info) == target.name
+
+    private fun outputName(info: AudioDeviceInfo): String =
+        runCatching { info.productName?.toString()?.ifBlank { null } }.getOrNull() ?: kindTitle(info.type)
+
     private fun AudioDeviceInfo.toOutput(): OutputDevice {
-        val label = productName?.toString()?.ifBlank { null } ?: kindTitle(type)
-        return OutputDevice(id, type, label, OutputPolicy.kindOf(type))
+        return OutputDevice(id, type, outputName(this), OutputPolicy.kindOf(type))
     }
 
     private fun kindTitle(type: Int): String = when (OutputPolicy.kindOf(type)) {

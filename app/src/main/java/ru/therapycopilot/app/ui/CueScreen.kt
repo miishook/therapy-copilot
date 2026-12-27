@@ -60,6 +60,12 @@ fun CueScreen(
     LaunchedEffect(hearing.live.utterances.size) {
         cueViewModel.refreshDevices()
     }
+    LaunchedEffect(Unit) {
+        while (true) {
+            cueViewModel.refreshDevices()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
 
     OutlinedButton(onClick = onBack) { Text("Назад") }
     Text("Наушник. Учебная тренировка. Подсказка всегда есть на экране.")
@@ -123,6 +129,7 @@ fun CueScreen(
     }
 
     Text("Наушники")
+    OutlinedButton(onClick = cueViewModel::refreshDevices) { Text("Обновить список наушников") }
     if (cue.devices.isEmpty()) {
         Text("Подходящий наушник не найден. Колонка, автомобиль и неизвестный выход не выбираются.")
         if (cue.rejected.any { it.type == AndroidOutputTypes.BLUETOOTH_SCO }) {
@@ -171,4 +178,7 @@ fun CueScreen(
     val median = cue.medianLatencyMs?.let { "медиана $it мс по ${cue.latencyCount} меткам" } ?: "медианы ещё нет"
     val mode = if (cue.usedPrecompute) "с предварительным расчётом" else "без предварительного расчёта"
     Text("$last. $median. $mode.")
+    if (cue.medianLatencyMs == null) {
+        Text("Медиана считается только после метки, которая прозвучала в наушнике.")
+    }
 }

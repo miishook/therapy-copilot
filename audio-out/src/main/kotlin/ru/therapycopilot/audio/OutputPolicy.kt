@@ -67,10 +67,15 @@ object OutputPolicy {
         confirmedType: Int,
         actualId: Int?,
         actualType: Int?,
+        confirmedName: String = "",
+        actualName: String? = null,
     ): Boolean {
         if (actualId == null || actualType == null) return false
         if (!allowed(confirmedType) || !allowed(actualType)) return false
-        return confirmedId == actualId && confirmedType == actualType
+        if (confirmedId == actualId && confirmedType == actualType) return true
+        return confirmedType == actualType &&
+            confirmedName.isNotBlank() &&
+            confirmedName == actualName
     }
 
     fun observeRoute(
@@ -80,11 +85,21 @@ object OutputPolicy {
         actualType: Int?,
         elapsedMs: Long,
         timeoutMs: Long = ROUTE_WAIT_MS,
+        confirmedName: String = "",
+        actualName: String? = null,
     ): RouteDecision {
-        if (routeMatches(confirmedId, confirmedType, actualId, actualType)) return RouteDecision.MATCH
+        if (routeMatches(confirmedId, confirmedType, actualId, actualType, confirmedName, actualName)) {
+            return RouteDecision.MATCH
+        }
         if (elapsedMs >= timeoutMs) return RouteDecision.REJECT
         return RouteDecision.WAIT
     }
+
+    fun sameHeadset(left: OutputDevice, right: OutputDevice): Boolean =
+        left.kind == OutputKind.HEADSET &&
+            right.kind == OutputKind.HEADSET &&
+            left.type == right.type &&
+            (left.id == right.id || (left.name.isNotBlank() && left.name == right.name))
 
     fun routeFailure(actualType: Int?): String = when {
         actualType == null -> "Телефон ещё не подтвердил наушник. Голос выключен."

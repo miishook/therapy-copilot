@@ -83,7 +83,12 @@ class HearingCaptureService : Service() {
                 loop(loaded, record, mode)
             } catch (error: Exception) {
                 HearingRuntime.update {
-                    it.copy(recording = false, error = error.message ?: "Запись остановилась.", status = "Запись остановлена.")
+                    it.copy(
+                        recording = false,
+                        speaking = false,
+                        error = error.message ?: "Запись остановилась.",
+                        status = "Запись остановлена.",
+                    )
                 }
             } finally {
                 runCatching { record?.stop() }
@@ -93,7 +98,7 @@ class HearingCaptureService : Service() {
                 running = false
                 releaseWakeLock()
                 HearingRuntime.update { current ->
-                    if (current.recording) current.copy(recording = false, status = "Запись остановлена.") else current
+                    current.copy(recording = false, speaking = false, status = if (current.recording) "Запись остановлена." else current.status)
                 }
             }
         }

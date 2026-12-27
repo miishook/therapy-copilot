@@ -30,6 +30,26 @@ class AudioOutTest {
         assertFalse(OutputPolicy.routeMatches(4, AndroidOutputTypes.BLUETOOTH_A2DP, null, null))
         assertFalse(OutputPolicy.routeMatches(4, AndroidOutputTypes.BLUETOOTH_A2DP, 5, AndroidOutputTypes.BLUETOOTH_A2DP))
         assertFalse(OutputPolicy.routeMatches(2, AndroidOutputTypes.BUILTIN_SPEAKER, 2, AndroidOutputTypes.BUILTIN_SPEAKER))
+        assertTrue(
+            OutputPolicy.routeMatches(
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                9,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                "JBL VIBE BEAM",
+                "JBL VIBE BEAM",
+            ),
+        )
+        assertFalse(
+            OutputPolicy.routeMatches(
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                9,
+                AndroidOutputTypes.BLUETOOTH_SCO,
+                "JBL VIBE BEAM",
+                "JBL VIBE BEAM",
+            ),
+        )
     }
 
     @Test
