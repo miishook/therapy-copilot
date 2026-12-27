@@ -33,6 +33,7 @@ data class HearingLiveState(
     val enrollmentProgress: Float = 0f,
     val enrollmentEmbedding: FloatArray? = null,
     val error: String? = null,
+    val speaking: Boolean = false,
 )
 
 object HearingRuntime {
@@ -44,6 +45,9 @@ object HearingRuntime {
 
     @Volatile
     var voicePrint: FloatArray? = null
+
+    @Volatile
+    var playbackActive: Boolean = false
 
     fun snapshot(): HearingLiveState = _state.value
 

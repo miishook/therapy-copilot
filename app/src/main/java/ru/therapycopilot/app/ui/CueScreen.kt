@@ -1,0 +1,169 @@
+package ru.therapycopilot.app.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.therapycopilot.app.BuildConfig
+import ru.therapycopilot.app.cue.CueViewModel
+import ru.therapycopilot.app.hearing.CaptureMode
+import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.hint.engine.EngineKind
+import ru.therapycopilot.hint.model.Approach
+import ru.therapycopilot.hint.model.TrainingGoals
+
+@Composable
+fun CueScreen(
+    cueViewModel: CueViewModel,
+    hearingViewModel: HearingViewModel,
+    onStartListen: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val cue by cueViewModel.state.collectAsStateWithLifecycle()
+    val hearing by hearingViewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val bluetoothLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        cueViewModel.refreshDevices()
+    }
+    DisposableEffect(Unit) {
+        CueViewModel.cueScreenOpen = true
+        cueViewModel.refresh()
+        onDispose { CueViewModel.cueScreenOpen = false }
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            bluetoothLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+    LaunchedEffect(hearing.live.utterances.size) {
+        cueViewModel.refreshDevices()
+    }
+
+    OutlinedButton(onClick = onBack) { Text("Назад") }
+    Text("Наушник. Учебная тренировка. Подсказка всегда есть на экране.")
+    Text(cue.ttsMessage)
+    Text(if (hearing.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста на экране слуха.")
+    if (hearing.live.recording) {
+        Button(onClick = hearingViewModel::stop) { Text("Остановить запись") }
+    } else {
+        Button(onClick = onStartListen, enabled = hearing.modelsReady && hearing.printReady) {
+            Text("Начать слушать")
+        }
+    }
+    Text(hearing.live.status)
+    hearing.live.utterances.takeLast(4).forEach { line ->
+        Text("${line.role.titleRu}: ${line.text}")
+    }
+
+    Text("Подход")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Approach.entries.forEach { approach ->
+            OutlinedButton(onClick = { cueViewModel.setApproach(approach) }) {
+                Text(if (cue.approach == approach) "Выбран ${approach.titleRu}" else approach.titleRu)
+            }
+        }
+    }
+    Text("Цель")
+    TrainingGoals.all.filter { it.approach == null || it.approach == cue.approach }.forEach { goal ->
+        OutlinedButton(onClick = { cueViewModel.setGoal(goal.id) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (cue.goalId == goal.id) "Выбрана: ${goal.title}" else goal.title)
+        }
+    }
+
+    if (BuildConfig.LAB) {
+        Text("Движок: ${cue.engine.titleRu}")
+        if (cue.cloud.bannerVisible) {
+            Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = cueViewModel::useRules) { Text("Базовые правила") }
+            OutlinedButton(onClick = cueViewModel::requestCloud) { Text("GigaChat") }
+        }
+        if (cue.showConsent) {
+            Text(cue.consentText)
+            Button(onClick = cueViewModel::acceptConsent) { Text("Согласен на эту тренировку") }
+            OutlinedButton(onClick = cueViewModel::declineConsent) { Text("Отказаться") }
+        }
+        OutlinedButton(onClick = { cueViewModel.setPrecompute(!cue.precompute) }) {
+            Text(if (cue.precompute) "Предварительный расчёт: да" else "Предварительный расчёт: нет")
+        }
+        if (cue.precompute) {
+            Text("Текст уходит в GigaChat до нажатия, после реплики собеседника от 4 слов.")
+        } else {
+            Text("Предварительный расчёт по умолчанию выключен.")
+        }
+    }
+
+    Text("Скорость речи: ${"%.1f".format(cue.speed)}")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { cueViewModel.setSpeed(cue.speed - 0.1f) }) { Text("Медленнее") }
+        OutlinedButton(onClick = { cueViewModel.setSpeed(cue.speed + 0.1f) }) { Text("Быстрее") }
+    }
+
+    Text("Наушники")
+    if (cue.devices.isEmpty()) {
+        Text("Подходящий наушник не найден. Колонка, автомобиль и неизвестный выход не выбираются.")
+    }
+    cue.devices.forEach { device ->
+        OutlinedButton(onClick = { cueViewModel.selectDevice(device) }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (cue.selected?.id == device.id) "Выбран: ${device.name}" else device.name)
+        }
+    }
+    cue.rejected.forEach { device ->
+        Text("Нельзя выбрать: ${device.name}")
+    }
+    Button(onClick = cueViewModel::probe, enabled = cue.selected != null && cue.ttsReady && !cue.busy) {
+        Text("Проверка звука")
+    }
+    Text(cue.probeMessage)
+    if (!cue.voiceAllowed) {
+        OutlinedButton(onClick = cueViewModel::confirmHeardInEarpiece, enabled = cue.selected != null) {
+            Text("Слышу только в наушнике")
+        }
+        Text("Голос выключен, пока проверка не подтверждена.")
+    } else {
+        Text("Голос включён только для выбранного наушника.")
+    }
+
+    Button(
+        onClick = cueViewModel::requestCue,
+        enabled = !cue.busy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp),
+    ) {
+        Text("Подсказка")
+    }
+    Text("Запасной способ при открытом экране: клавиша громкости. Системная громкость при этом не меняется.")
+    Text(cue.status)
+    if (cue.screenPhrase.isNotBlank()) {
+        Text("На экране: ${cue.screenPhrase}", style = MaterialTheme.typography.titleMedium)
+    }
+    if (cue.screenCue.isNotBlank()) {
+        Text("Короткая метка: ${cue.screenCue}")
+    }
+    val last = cue.lastLatencyMs?.let { "последняя задержка $it мс" } ?: "задержка ещё не измерена"
+    val median = cue.medianLatencyMs?.let { "медиана $it мс по ${cue.latencyCount} меткам" } ?: "медианы ещё нет"
+    val mode = if (cue.usedPrecompute) "с предварительным расчётом" else "без предварительного расчёта"
+    Text("$last. $median. $mode.")
+}

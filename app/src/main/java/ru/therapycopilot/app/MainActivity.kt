@@ -1,6 +1,7 @@
 package ru.therapycopilot.app
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.ui.HearingApp
 import ru.therapycopilot.app.ui.StandApp
@@ -29,6 +31,7 @@ class MainActivity : ComponentActivity() {
         StandViewModel.factory(applicationContext)
     }
     private val hearingViewModel: HearingViewModel by viewModels()
+    private val cueViewModel: CueViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             HearingApp(
                                 viewModel = hearingViewModel,
+                                cueViewModel = cueViewModel,
                                 screenshotsAllowed = screenshotsAllowed,
                                 onScreenshotsAllowed = setScreenshots,
                                 onBackToStand = { hearing = false },
@@ -76,5 +80,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (CueViewModel.cueScreenOpen &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            cueViewModel.requestCue()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }

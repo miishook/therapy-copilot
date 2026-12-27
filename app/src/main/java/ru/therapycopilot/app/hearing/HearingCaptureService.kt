@@ -117,6 +117,7 @@ class HearingCaptureService : Service() {
         val buffer = ShortArray(512)
         val floats = FloatArray(512)
         var speechSamples = 0
+        var lastSpeaking = false
         val started = SystemClock.elapsedRealtime()
         try {
             while (running) {
@@ -124,8 +125,20 @@ class HearingCaptureService : Service() {
                 if (read <= 0) continue
                 for (i in 0 until read) floats[i] = buffer[i] / 32768f
                 val chunk = if (read == floats.size) floats else floats.copyOf(read)
+                if (HearingRuntime.playbackActive) {
+                    if (lastSpeaking) {
+                        lastSpeaking = false
+                        HearingRuntime.update { it.copy(speaking = false) }
+                    }
+                    continue
+                }
                 engine.vad.acceptWaveform(chunk)
                 if (mode != CaptureMode.ENROLL) {
+                    val speakingNow = engine.vad.isSpeechDetected()
+                    if (speakingNow != lastSpeaking) {
+                        lastSpeaking = speakingNow
+                        HearingRuntime.update { it.copy(speaking = speakingNow) }
+                    }
                     val speaking = engine.vad.isSpeechDetected()
                     synchronized(openSpeech) {
                         if (speaking) {

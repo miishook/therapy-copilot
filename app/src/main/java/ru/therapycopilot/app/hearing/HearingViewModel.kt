@@ -17,7 +17,7 @@ import ru.therapycopilot.speech.CalibrationScript
 import ru.therapycopilot.speech.HeardRole
 import ru.therapycopilot.speech.RoleThresholds
 
-enum class HearingScreen { HOME, ENROLL, CALIBRATE, LISTEN }
+enum class HearingScreen { HOME, ENROLL, CALIBRATE, LISTEN, CUE }
 
 data class HearingUiState(
     val screen: HearingScreen = HearingScreen.HOME,

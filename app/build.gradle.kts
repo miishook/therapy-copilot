@@ -17,7 +17,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "0.2-stage1"
+        versionName = "0.3-stage2"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -66,6 +66,7 @@ android {
 dependencies {
     implementation(project(":hint-core"))
     implementation(project(":speech"))
+    implementation(project(":audio-out"))
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     "labImplementation"(project(":gigachat"))
     implementation(libs.androidx.core.ktx)
