@@ -185,7 +185,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                     HearingRuntime.playbackActive = true
                     try {
                         val audio = synth.synthesize(PROBE, _state.value.speed)
-                        player.play(audio) { false }
+                        player.play(audio, { false })
                     } finally {
                         HearingRuntime.playbackActive = false
                     }
@@ -422,10 +422,13 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         val outcome = withContext(Dispatchers.IO) {
             HearingRuntime.playbackActive = true
             try {
-                player.play(audio) {
-                    !gate.stillCurrent(token) || HearingRuntime.snapshot().let { it.recording && it.speaking }
-                }.also { result ->
-                    if (result.outcome == PlayOutcome.PLAYED) soundAt = SystemClock.elapsedRealtime()
+                player.play(
+                    audio,
+                    {
+                        !gate.stillCurrent(token) || HearingRuntime.snapshot().let { it.recording && it.speaking }
+                    },
+                ) {
+                    if (soundAt == null) soundAt = SystemClock.elapsedRealtime()
                 }
             } finally {
                 HearingRuntime.playbackActive = false
