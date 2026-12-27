@@ -1,5 +1,9 @@
 package ru.therapycopilot.app.cue
 
+import android.content.Context
+import com.github.csukuangfj.piper.phonemize.piperPhonemizeInitialize
+import com.github.csukuangfj.piper.phonemize.piperPhonemizeText
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -9,7 +13,10 @@ import ru.therapycopilot.speech.SpeechSynthesizer
 import ru.therapycopilot.speech.TtsPack
 import java.io.File
 
-class PiperSynthesizer(modelRoot: File) : SpeechSynthesizer {
+class PiperSynthesizer(
+    context: Context,
+    modelRoot: File,
+) : SpeechSynthesizer {
     private val tts = OfflineTts(
         assetManager = null,
         config = OfflineTtsConfig(
@@ -17,7 +24,6 @@ class PiperSynthesizer(modelRoot: File) : SpeechSynthesizer {
                 vits = OfflineTtsVitsModelConfig(
                     model = File(modelRoot, TtsPack.MODEL).absolutePath,
                     tokens = File(modelRoot, TtsPack.TOKENS).absolutePath,
-                    dataDir = File(modelRoot, TtsPack.ESPEAK_DIR).absolutePath,
                 ),
                 numThreads = 2,
                 debug = false,
@@ -26,9 +32,40 @@ class PiperSynthesizer(modelRoot: File) : SpeechSynthesizer {
         ),
     )
 
+    init {
+        val ready = piperPhonemizeInitialize(context.applicationContext)
+        if (ready < 0) {
+            tts.release()
+            throw IllegalStateException("Не удалось подготовить русское произношение.")
+        }
+    }
+
     override fun synthesize(text: String, speed: Float): PcmAudio {
-        val audio = tts.generate(text, 0, speed.coerceIn(0.7f, 1.4f))
-        return PcmAudio(audio.samples, audio.sampleRate)
+        val voice = tts.lang().ifBlank { "ru" }
+        val phonemes = piperPhonemizeText(text, voice)
+            ?: throw IllegalStateException("Не удалось разобрать фразу для голоса.")
+        return try {
+            val sentences = Array(phonemes.numSentences) { index -> phonemes.getPhonemes(index) }
+                .filter { it.isNotEmpty() }
+                .toTypedArray()
+            if (sentences.isEmpty()) {
+                throw IllegalStateException("Фраза не дала звука.")
+            }
+            val audio = tts.generateWithConfig(
+                "",
+                GenerationConfig(
+                    sid = 0,
+                    speed = speed.coerceIn(0.7f, 1.4f),
+                    phonemeCodepoints = sentences,
+                ),
+            )
+            if (audio.samples.isEmpty() || audio.sampleRate <= 0) {
+                throw IllegalStateException("Голос не собрал звук.")
+            }
+            PcmAudio(audio.samples, audio.sampleRate)
+        } finally {
+            phonemes.close()
+        }
     }
 
     override fun release() {

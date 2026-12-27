@@ -91,6 +91,7 @@ class PrivateAudioOutput(
         if (!OutputPolicy.allowed(target.type)) return PlayOutcome.SCREEN_ONLY
         val device = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == target.id }
             ?: return PlayOutcome.SCREEN_ONLY
+        if (audio.sampleRate <= 0 || audio.samples.isEmpty()) return PlayOutcome.SCREEN_ONLY
         cancelled.set(false)
         playing.set(true)
         val focus = audioManager.requestAudioFocus(focusRequest)

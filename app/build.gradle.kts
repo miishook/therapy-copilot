@@ -68,6 +68,7 @@ dependencies {
     implementation(project(":speech"))
     implementation(project(":audio-out"))
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    implementation(files("libs/piper-phonemize-1.6.1.aar"))
     "labImplementation"(project(":gigachat"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

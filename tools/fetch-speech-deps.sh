@@ -21,6 +21,11 @@ download \
   "$root/app/libs/sherpa-onnx-2.0.4.aar" \
   "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
 
+download \
+  "https://github.com/csukuangfj/piper-phonemize/releases/download/v1.6.1/piper-phonemize-1.6.1.aar" \
+  "$root/app/libs/piper-phonemize-1.6.1.aar" \
+  "e8cf1b31c85a199f3258144bc5c4c23b1ce942c3e5ed7fea7dd0d4227980e285"
+
 archive="$cache/giga-am-v2.tar.bz2"
 download \
   "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-giga-am-v2-russian-2025-04-19.tar.bz2" \

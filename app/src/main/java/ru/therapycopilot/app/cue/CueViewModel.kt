@@ -105,18 +105,25 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val message = withContext(Dispatchers.IO) { ttsStore.prepareBundled() }
             val root = ttsStore.readyRoot()
+            var voiceError: String? = null
             if (root != null && synthesizer == null) {
-                synthesizer = withContext(Dispatchers.IO) { PiperSynthesizer(root) }
+                try {
+                    synthesizer = withContext(Dispatchers.IO) {
+                        PiperSynthesizer(getApplication(), root)
+                    }
+                } catch (error: Exception) {
+                    voiceError = error.message ?: "Голос не открылся."
+                }
             }
             ensureOutput()
             refreshDevices()
             _state.update {
                 it.copy(
                     ttsReady = root != null && synthesizer != null,
-                    ttsMessage = if (root != null) {
-                        "Голос Denis готов. Синтез идёт на телефоне."
-                    } else {
-                        message ?: "Голос не готов. Подсказка останется на экране."
+                    ttsMessage = when {
+                        synthesizer != null -> "Голос Denis готов. Синтез идёт на телефоне."
+                        voiceError != null -> voiceError
+                        else -> message ?: "Голос не готов. Подсказка останется на экране."
                     },
                     cloud = cloud.status(),
                     voiceAllowed = gate.voiceAllowed,
@@ -161,14 +168,25 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(probeMessage = "Играю проверку только в выбранный наушник…", busy = true) }
             player.select(device)
-            val outcome = withContext(Dispatchers.IO) {
-                HearingRuntime.playbackActive = true
-                try {
-                    val audio = synth.synthesize(PROBE, _state.value.speed)
-                    player.play(audio) { false }
-                } finally {
-                    HearingRuntime.playbackActive = false
+            val outcome = try {
+                withContext(Dispatchers.IO) {
+                    HearingRuntime.playbackActive = true
+                    try {
+                        val audio = synth.synthesize(PROBE, _state.value.speed)
+                        player.play(audio) { false }
+                    } finally {
+                        HearingRuntime.playbackActive = false
+                    }
                 }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        voiceAllowed = false,
+                        probeMessage = error.message ?: "Проверка звука не удалась. Приложение осталось открытым.",
+                    )
+                }
+                return@launch
             }
             if (outcome == PlayOutcome.PLAYED) {
                 _state.update {
@@ -351,7 +369,14 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(status = "Голос недоступен. Подсказка осталась на экране.") }
             return
         }
-        val audio = withContext(Dispatchers.IO) { synth.synthesize(spoken, _state.value.speed) }
+        val audio = try {
+            withContext(Dispatchers.IO) { synth.synthesize(spoken, _state.value.speed) }
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(status = error.message ?: "Голос не собрал метку. Подсказка осталась на экране.")
+            }
+            return
+        }
         if (!gate.stillCurrent(token) || HearingRuntime.snapshot().speaking) {
             audio.samples.fill(0f)
             _state.update { it.copy(status = "Речь возобновилась. Озвучка отменена и не повторяется.") }
