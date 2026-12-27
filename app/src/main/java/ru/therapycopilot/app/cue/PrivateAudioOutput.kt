@@ -55,7 +55,6 @@ class PrivateAudioOutput(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            keepMediaRoute()
             onDevicesChanged()
             mainHandler.postDelayed({ onDevicesChanged() }, 400)
             mainHandler.postDelayed({ onDevicesChanged() }, 1_200)
@@ -65,22 +64,26 @@ class PrivateAudioOutput(
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-            keepMediaRoute()
             onDevicesChanged()
             mainHandler.postDelayed({ onDevicesChanged() }, 800)
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             val current = confirmed
-            keepMediaRoute()
             onDevicesChanged()
             if (current != null && removedDevices.any { removed ->
                     removed.id == current.id || sameOutput(removed, current)
                 }
             ) {
-                stopAndClear()
-                confirmed = null
-                onRouteLost()
+                mainHandler.postDelayed({
+                    if (confirmed?.id == current.id && findOutput(current) == null) {
+                        stopAndClear()
+                        confirmed = null
+                        onRouteLost()
+                    } else {
+                        onDevicesChanged()
+                    }
+                }, 700)
             }
         }
     }
@@ -118,12 +121,10 @@ class PrivateAudioOutput(
         MediaRouteKeeper.keepMediaPlayback(audioManager)
     }
 
-    fun listHeadsets(): List<OutputDevice> {
-        keepMediaRoute()
-        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    fun listHeadsets(): List<OutputDevice> =
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .map { it.toOutput() }
             .filter { it.kind == OutputKind.HEADSET }
-    }
 
     fun listRejected(): List<OutputDevice> =
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)

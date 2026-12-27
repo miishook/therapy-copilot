@@ -62,8 +62,8 @@ fun CueScreen(
     }
     LaunchedEffect(Unit) {
         while (true) {
+            kotlinx.coroutines.delay(2_000)
             cueViewModel.refreshDevices()
-            kotlinx.coroutines.delay(1_000)
         }
     }
 
@@ -159,15 +159,14 @@ fun CueScreen(
 
     Button(
         onClick = cueViewModel::requestCue,
-        enabled = !cue.busy,
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp),
     ) {
-        Text("Подсказка")
+        Text(if (cue.busy) "Подсказка готовится…" else "Подсказка")
     }
     Text("Запасной способ при открытом экране: клавиша громкости. Системная громкость при этом не меняется.")
-    Text(cue.status)
+    Text(cue.status, style = MaterialTheme.typography.titleMedium)
     if (cue.screenPhrase.isNotBlank()) {
         Text("На экране: ${cue.screenPhrase}", style = MaterialTheme.typography.titleMedium)
     }

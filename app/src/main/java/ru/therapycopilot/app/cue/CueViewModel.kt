@@ -11,8 +11,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import ru.therapycopilot.app.BuildConfig
 import ru.therapycopilot.app.CloudFacade
 import ru.therapycopilot.app.CloudStatus
@@ -144,7 +147,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             loseRoute("Наушник отключён. Нужна новая проверка звука.")
             return
         }
-        if (current != null && matched != null && matched.id != current.id) {
+        if (current != null && matched != null && matched.id != current.id && devices.none { it.id == current.id }) {
             _state.update { it.copy(devices = devices, rejected = rejected) }
             loseRoute("Наушник снова подключён. Выберите его и повторите проверку звука.")
             return
@@ -282,6 +285,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestCue() {
+        _state.update { it.copy(status = "Нажата «Подсказка». Готовлю ответ…") }
         val token = gate.beginRequest()
         if (token == null) {
             _state.update { it.copy(status = "Предыдущая подсказка ещё не закончена. Повтор не ставится в очередь.") }
@@ -292,30 +296,47 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             val pressedAt = SystemClock.elapsedRealtime()
             _state.update { it.copy(busy = true, status = "Готовлю подсказку…") }
             try {
-                val live = HearingRuntime.snapshot()
-                val ready = prepared
-                val usedReady = ready != null &&
-                    ready.version == contextVersion &&
-                    ready.utteranceId == live.utterances.lastOrNull()?.id
-                val result = if (usedReady) {
-                    ready!!.result
-                } else {
-                    computeHint(live.utterances)
-                }
-                prepared = null
-                if (!gate.stillCurrent(token)) return@launch
-                when (result) {
-                    is PipelineResult.Hidden -> {
+                withTimeout(15_000) {
+                    val live = HearingRuntime.snapshot()
+                    if (live.utterances.isEmpty()) {
                         _state.update {
-                            it.copy(
-                                screenPhrase = "",
-                                screenCue = "",
-                                status = "Подсказка скрыта: ${result.reason}",
-                                usedPrecompute = usedReady,
-                            )
+                            it.copy(status = "Сначала начните слушать и дождитесь реплики. Без реплики метка не звучит, медиана не считается.")
                         }
+                        return@withTimeout
                     }
-                    is PipelineResult.Shown -> showAndMaybeSpeak(result.hint, token, pressedAt, usedReady)
+                    val ready = prepared
+                    val usedReady = ready != null &&
+                        ready.version == contextVersion &&
+                        ready.utteranceId == live.utterances.lastOrNull()?.id
+                    val result = if (usedReady) {
+                        ready!!.result
+                    } else {
+                        computeHint(live.utterances)
+                    }
+                    prepared = null
+                    if (!gate.stillCurrent(token)) return@withTimeout
+                    when (result) {
+                        is PipelineResult.Hidden -> {
+                            _state.update {
+                                it.copy(
+                                    screenPhrase = "",
+                                    screenCue = "",
+                                    status = "Подсказка скрыта: ${result.reason}",
+                                    usedPrecompute = usedReady,
+                                )
+                            }
+                        }
+                        is PipelineResult.Shown -> showAndMaybeSpeak(result.hint, token, pressedAt, usedReady)
+                    }
+                }
+            } catch (error: TimeoutCancellationException) {
+                output?.stopAndClear()
+                _state.update { it.copy(status = "Подсказка не успела закончиться. Медиана не изменилась.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(status = error.message ?: "Подсказка не собралась. Медиана не изменилась.")
                 }
             } finally {
                 gate.finish(token)
