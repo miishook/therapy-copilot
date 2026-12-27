@@ -9,7 +9,7 @@ enum class HeardRole(val titleRu: String) {
 data class RoleThresholds(
     val specialistMin: Float = 0.55f,
     val interlocutorMax: Float = 0.35f,
-    val minSeconds: Float = 1.5f,
+    val minSeconds: Float = 1.0f,
 )
 
 object RoleClassifier {

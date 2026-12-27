@@ -80,7 +80,8 @@ fun CueScreen(
     }
     Text(hearing.live.status)
     hearing.live.utterances.takeLast(4).forEach { line ->
-        Text("${line.role.titleRu}: ${line.text}")
+        val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
+        Text("${line.role.titleRu}: ${line.text}$score")
     }
 
     Text("Подход")

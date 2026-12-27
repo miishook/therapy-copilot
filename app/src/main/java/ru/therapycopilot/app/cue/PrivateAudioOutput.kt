@@ -209,7 +209,7 @@ class PrivateAudioOutput(
                     onAudible()
                 }
             }
-            if (started) drain(created, written[0])
+            if (started) drain(created, written[0], prepared.sampleRate)
             if (started) PlayResult(PlayOutcome.PLAYED) else PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(null))
         } catch (_: Exception) {
             stopTrack(created)
@@ -318,14 +318,14 @@ class PrivateAudioOutput(
             .build()
     }
 
-    private fun drain(track: AudioTrack, writtenFrames: Int) {
-        val deadline = SystemClock.elapsedRealtime() + 8_000
-        while (
-            !cancelled.get() &&
-            SystemClock.elapsedRealtime() < deadline &&
-            track.playState == AudioTrack.PLAYSTATE_PLAYING &&
-            track.playbackHeadPosition < writtenFrames
-        ) {
+    private fun drain(track: AudioTrack, writtenFrames: Int, sampleRate: Int) {
+        if (sampleRate <= 0 || writtenFrames <= 0) {
+            runCatching { track.stop() }
+            return
+        }
+        val playMs = writtenFrames * 1000L / sampleRate + 600L
+        val deadline = SystemClock.elapsedRealtime() + playMs.coerceAtMost(12_000L)
+        while (!cancelled.get() && SystemClock.elapsedRealtime() < deadline) {
             Thread.sleep(20)
         }
         runCatching { track.stop() }

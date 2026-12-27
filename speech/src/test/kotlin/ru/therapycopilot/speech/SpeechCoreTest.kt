@@ -25,7 +25,8 @@ class SpeechCoreTest {
 
     @Test
     fun shortAndMiddleScoresStayUnclear() {
-        assertEquals(HeardRole.UNCLEAR, RoleClassifier.classify(0.9f, 1.2f, overlap = false))
+        assertEquals(HeardRole.UNCLEAR, RoleClassifier.classify(0.9f, 0.8f, overlap = false))
+        assertEquals(HeardRole.SPECIALIST, RoleClassifier.classify(0.9f, 1.2f, overlap = false))
         assertEquals(HeardRole.UNCLEAR, RoleClassifier.classify(0.45f, 2.4f, overlap = false))
         assertEquals(HeardRole.UNCLEAR, RoleClassifier.classify(0.9f, 2.4f, overlap = true))
         assertEquals(HeardRole.SPECIALIST, RoleClassifier.classify(0.8f, 2.4f, overlap = false))
