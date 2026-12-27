@@ -72,4 +72,42 @@ object OutputPolicy {
         if (!allowed(confirmedType) || !allowed(actualType)) return false
         return confirmedId == actualId && confirmedType == actualType
     }
+
+    fun observeRoute(
+        confirmedId: Int,
+        confirmedType: Int,
+        actualId: Int?,
+        actualType: Int?,
+        elapsedMs: Long,
+        timeoutMs: Long = ROUTE_WAIT_MS,
+    ): RouteDecision {
+        if (routeMatches(confirmedId, confirmedType, actualId, actualType)) return RouteDecision.MATCH
+        if (elapsedMs >= timeoutMs) return RouteDecision.REJECT
+        return RouteDecision.WAIT
+    }
+
+    fun routeFailure(actualType: Int?): String = when {
+        actualType == null -> "Телефон ещё не подтвердил наушник. Голос выключен."
+        actualType == AndroidOutputTypes.BLUETOOTH_SCO ->
+            "Телефон открыл телефонный профиль наушника. Голос выключен."
+        kindOf(actualType) == OutputKind.SPEAKER -> "Звук пошёл в динамик, поэтому голос выключен."
+        kindOf(actualType) == OutputKind.CAR -> "Звук пошёл в автомобиль, поэтому голос выключен."
+        kindOf(actualType) == OutputKind.HEADSET -> "Маршрут ушёл в другой наушник. Голос выключен."
+        else -> "Маршрут не совпал с выбранным наушником. Голос выключен."
+    }
+
+    fun rejectedLine(name: String, type: Int): String = when {
+        type == AndroidOutputTypes.BLUETOOTH_SCO -> "Телефонный профиль, не для подсказки: $name"
+        kindOf(type) == OutputKind.SPEAKER -> "Не наушник: $name"
+        kindOf(type) == OutputKind.CAR -> "Автомобиль: $name"
+        else -> "Нельзя выбрать: $name"
+    }
+
+    const val ROUTE_WAIT_MS = 1_500L
+}
+
+enum class RouteDecision {
+    MATCH,
+    WAIT,
+    REJECT,
 }

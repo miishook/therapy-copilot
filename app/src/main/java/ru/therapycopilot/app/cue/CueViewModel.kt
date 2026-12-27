@@ -22,6 +22,7 @@ import ru.therapycopilot.app.hearing.LiveUtterance
 import ru.therapycopilot.audio.CueGate
 import ru.therapycopilot.audio.LatencyStats
 import ru.therapycopilot.audio.OutputDevice
+import ru.therapycopilot.audio.OutputPolicy
 import ru.therapycopilot.audio.PauseDecision
 import ru.therapycopilot.audio.PauseGate
 import ru.therapycopilot.hint.engine.EngineKind
@@ -188,7 +189,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            if (outcome == PlayOutcome.PLAYED) {
+            if (outcome.outcome == PlayOutcome.PLAYED) {
                 _state.update {
                     it.copy(
                         busy = false,
@@ -202,7 +203,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         busy = false,
                         voiceAllowed = false,
-                        probeMessage = "Маршрут не совпал с наушником. Звук на экран не дублируется, голос выключен.",
+                        probeMessage = outcome.message.ifBlank { OutputPolicy.routeFailure(null) },
                     )
                 }
             }
@@ -389,13 +390,13 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                 player.play(audio) {
                     !gate.stillCurrent(token) || HearingRuntime.snapshot().speaking
                 }.also { result ->
-                    if (result == PlayOutcome.PLAYED) soundAt = SystemClock.elapsedRealtime()
+                    if (result.outcome == PlayOutcome.PLAYED) soundAt = SystemClock.elapsedRealtime()
                 }
             } finally {
                 HearingRuntime.playbackActive = false
             }
         }
-        when (outcome) {
+        when (outcome.outcome) {
             PlayOutcome.PLAYED -> {
                 val latencyMs = (soundAt ?: SystemClock.elapsedRealtime()) - pressedAt
                 latency.add(latencyMs)
@@ -409,10 +410,12 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             PlayOutcome.SCREEN_ONLY -> {
-                loseRoute("Маршрут не совпал с наушником. Подсказка осталась на экране.")
+                loseRoute(outcome.message.ifBlank { "Маршрут не совпал с наушником. Подсказка осталась на экране." })
             }
             PlayOutcome.STOPPED -> {
-                _state.update { it.copy(status = "Озвучка остановлена. Пропущенная метка не повторяется.") }
+                _state.update {
+                    it.copy(status = outcome.message.ifBlank { "Озвучка остановлена. Пропущенная метка не повторяется." })
+                }
             }
         }
     }

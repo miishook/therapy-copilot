@@ -26,6 +26,7 @@ import ru.therapycopilot.app.BuildConfig
 import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.CaptureMode
 import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.audio.OutputPolicy
 import ru.therapycopilot.hint.engine.EngineKind
 import ru.therapycopilot.hint.model.Approach
 import ru.therapycopilot.hint.model.TrainingGoals
@@ -129,8 +130,8 @@ fun CueScreen(
             Text(if (cue.selected?.id == device.id) "Выбран: ${device.name}" else device.name)
         }
     }
-    cue.rejected.forEach { device ->
-        Text("Нельзя выбрать: ${device.name}")
+    cue.rejected.map { OutputPolicy.rejectedLine(it.name, it.type) }.distinct().forEach { line ->
+        Text(line)
     }
     Button(onClick = cueViewModel::probe, enabled = cue.selected != null && cue.ttsReady && !cue.busy) {
         Text("Проверка звука")

@@ -33,6 +33,56 @@ class AudioOutTest {
     }
 
     @Test
+    fun routeWaitsWhileBluetoothIsStillSettling() {
+        assertEquals(
+            RouteDecision.WAIT,
+            OutputPolicy.observeRoute(4, AndroidOutputTypes.BLUETOOTH_A2DP, null, null, 200),
+        )
+        assertEquals(
+            RouteDecision.WAIT,
+            OutputPolicy.observeRoute(
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                2,
+                AndroidOutputTypes.BUILTIN_SPEAKER,
+                200,
+            ),
+        )
+        assertEquals(
+            RouteDecision.MATCH,
+            OutputPolicy.observeRoute(
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                200,
+            ),
+        )
+        assertEquals(
+            RouteDecision.REJECT,
+            OutputPolicy.observeRoute(
+                4,
+                AndroidOutputTypes.BLUETOOTH_A2DP,
+                2,
+                AndroidOutputTypes.BUILTIN_SPEAKER,
+                OutputPolicy.ROUTE_WAIT_MS,
+            ),
+        )
+        assertEquals(
+            "Звук пошёл в динамик, поэтому голос выключен.",
+            OutputPolicy.routeFailure(AndroidOutputTypes.BUILTIN_SPEAKER),
+        )
+        assertEquals(
+            "Телефон ещё не подтвердил наушник. Голос выключен.",
+            OutputPolicy.routeFailure(null),
+        )
+        assertEquals(
+            "Телефонный профиль, не для подсказки: JBL",
+            OutputPolicy.rejectedLine("JBL", AndroidOutputTypes.BLUETOOTH_SCO),
+        )
+    }
+
+    @Test
     fun voiceStartsOffAndProbeEnablesIt() {
         val gate = CueGate()
         assertFalse(gate.voiceAllowed)

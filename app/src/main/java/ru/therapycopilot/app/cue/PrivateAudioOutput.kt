@@ -10,10 +10,12 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import ru.therapycopilot.audio.AndroidOutputTypes
 import ru.therapycopilot.audio.OutputDevice
 import ru.therapycopilot.audio.OutputKind
 import ru.therapycopilot.audio.OutputPolicy
+import ru.therapycopilot.audio.RouteDecision
 import ru.therapycopilot.speech.PcmAudio
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -22,6 +24,11 @@ enum class PlayOutcome {
     SCREEN_ONLY,
     STOPPED,
 }
+
+data class PlayResult(
+    val outcome: PlayOutcome,
+    val message: String = "",
+)
 
 class PrivateAudioOutput(
     context: Context,
@@ -86,50 +93,61 @@ class PrivateAudioOutput(
         confirmed = null
     }
 
-    fun play(audio: PcmAudio, shouldCancel: () -> Boolean): PlayOutcome {
-        val target = confirmed ?: return PlayOutcome.SCREEN_ONLY
-        if (!OutputPolicy.allowed(target.type)) return PlayOutcome.SCREEN_ONLY
+    fun play(audio: PcmAudio, shouldCancel: () -> Boolean): PlayResult {
+        val target = confirmed ?: return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(null))
+        if (!OutputPolicy.allowed(target.type)) {
+            return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(target.type))
+        }
         val device = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == target.id }
-            ?: return PlayOutcome.SCREEN_ONLY
-        if (audio.sampleRate <= 0 || audio.samples.isEmpty()) return PlayOutcome.SCREEN_ONLY
+            ?: return PlayResult(
+                PlayOutcome.SCREEN_ONLY,
+                "Выбранный наушник больше не виден. Подключите его и выберите снова.",
+            )
+        if (audio.sampleRate <= 0 || audio.samples.isEmpty()) {
+            return PlayResult(PlayOutcome.SCREEN_ONLY, "Голос не собрал звук. Подсказка осталась на экране.")
+        }
         cancelled.set(false)
         playing.set(true)
         val focus = audioManager.requestAudioFocus(focusRequest)
         if (focus != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             playing.set(false)
-            return PlayOutcome.SCREEN_ONLY
+            return PlayResult(PlayOutcome.SCREEN_ONLY, "Телефон не отдал звук приложению. Голос выключен.")
         }
         val created = buildTrack(audio.sampleRate)
         track = created
         return try {
-            created.preferredDevice = device
-            created.play()
-            writeSilence(created, audio.sampleRate, 180)
-            if (!routeOk(created, target) || cancelled.get() || shouldCancel()) {
+            if (!created.setPreferredDevice(device)) {
                 stopTrack(created)
-                return if (cancelled.get() || shouldCancel()) PlayOutcome.STOPPED else PlayOutcome.SCREEN_ONLY
+                return PlayResult(PlayOutcome.SCREEN_ONLY, "Телефон не принял выбранный наушник. Голос выключен.")
             }
+            created.play()
+            val waiting = awaitHeadset(created, target, audio.sampleRate, shouldCancel)
+            if (waiting != null) return waiting
             val pcm = toShorts(audio.samples)
             var offset = 0
             var started = false
             while (offset < pcm.size) {
-                if (cancelled.get() || shouldCancel() || !routeOk(created, target)) {
+                if (cancelled.get() || shouldCancel()) {
                     stopTrack(created)
-                    return if (!routeOk(created, target)) PlayOutcome.SCREEN_ONLY else PlayOutcome.STOPPED
+                    return PlayResult(PlayOutcome.STOPPED, "Озвучка остановлена. Пропущенная метка не повторяется.")
+                }
+                if (!routeOk(created, target)) {
+                    stopTrack(created)
+                    return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(created.routedDevice?.type))
                 }
                 val wrote = created.write(pcm, offset, minOf(512, pcm.size - offset))
                 if (wrote <= 0) {
                     stopTrack(created)
-                    return PlayOutcome.STOPPED
+                    return PlayResult(PlayOutcome.STOPPED, "Озвучка остановилась. Пропущенная метка не повторяется.")
                 }
                 offset += wrote
                 started = true
             }
             created.stop()
-            if (started) PlayOutcome.PLAYED else PlayOutcome.SCREEN_ONLY
+            if (started) PlayResult(PlayOutcome.PLAYED) else PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(null))
         } catch (_: Exception) {
             stopTrack(created)
-            PlayOutcome.SCREEN_ONLY
+            PlayResult(PlayOutcome.SCREEN_ONLY, "Проверка звука не удалась. Приложение осталось открытым, голос выключен.")
         } finally {
             created.release()
             if (track === created) track = null
@@ -149,6 +167,47 @@ class PrivateAudioOutput(
         confirmed = null
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
         audioManager.abandonAudioFocusRequest(focusRequest)
+    }
+
+    private fun awaitHeadset(
+        track: AudioTrack,
+        target: OutputDevice,
+        sampleRate: Int,
+        shouldCancel: () -> Boolean,
+    ): PlayResult? {
+        val started = SystemClock.elapsedRealtime()
+        var nudged = false
+        while (true) {
+            if (cancelled.get() || shouldCancel()) {
+                stopTrack(track)
+                return PlayResult(PlayOutcome.STOPPED, "Озвучка остановлена.")
+            }
+            val routed = track.routedDevice
+            val decision = OutputPolicy.observeRoute(
+                confirmedId = target.id,
+                confirmedType = target.type,
+                actualId = routed?.id,
+                actualType = routed?.type,
+                elapsedMs = SystemClock.elapsedRealtime() - started,
+            )
+            when (decision) {
+                RouteDecision.MATCH -> return null
+                RouteDecision.REJECT -> {
+                    stopTrack(track)
+                    return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(routed?.type))
+                }
+                RouteDecision.WAIT -> {
+                    if (!nudged && SystemClock.elapsedRealtime() - started > 400) {
+                        val fresh = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                            .firstOrNull { it.id == target.id }
+                        if (fresh != null) track.setPreferredDevice(fresh)
+                        nudged = true
+                    }
+                    val wrote = writeSilence(track, sampleRate, 40)
+                    if (wrote <= 0) Thread.sleep(30)
+                }
+            }
+        }
     }
 
     private fun routeOk(track: AudioTrack, target: OutputDevice): Boolean {
@@ -176,15 +235,19 @@ class PrivateAudioOutput(
             .build()
     }
 
-    private fun writeSilence(track: AudioTrack, sampleRate: Int, durationMs: Int) {
+    private fun writeSilence(track: AudioTrack, sampleRate: Int, durationMs: Int): Int {
         val frames = sampleRate * durationMs / 1000
+        if (frames <= 0) return 0
         val silence = ShortArray(frames)
         var offset = 0
+        var wroteTotal = 0
         while (offset < silence.size) {
             val wrote = track.write(silence, offset, minOf(512, silence.size - offset))
-            if (wrote <= 0) break
+            if (wrote <= 0) return wroteTotal
             offset += wrote
+            wroteTotal += wrote
         }
+        return wroteTotal
     }
 
     private fun stopTrack(track: AudioTrack) {

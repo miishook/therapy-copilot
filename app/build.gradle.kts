@@ -16,8 +16,8 @@ android {
         applicationId = "ru.therapycopilot.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3-stage2"
+        versionCode = 2
+        versionName = "0.3.1-stage2"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
