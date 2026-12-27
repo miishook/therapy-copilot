@@ -17,7 +17,7 @@ class RuleBaselineEngine : HintEngine {
         if (SafetyDetector.localSignal(context)) {
             return EngineOutcome.HintReady(SafetyDetector.safetyHint(context))
         }
-        if (context.utterances.isEmpty() || context.utterances.any { it.role == SpeakerRole.UNCLEAR }) {
+        if (context.utterances.isEmpty() || context.utterances.last().role == SpeakerRole.UNCLEAR) {
             return EngineOutcome.HintReady(emptyHint(HintType.CLARIFY_ROLE, context.approach))
         }
         val last = context.lastInterlocutor()

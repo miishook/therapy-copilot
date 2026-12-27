@@ -75,6 +75,24 @@ class HintCoreTest {
     }
 
     @Test
+    fun earlierUnclearLineDoesNotSilenceAClearInterlocutorTurn() {
+        val context = DialogueContext(
+            meetingId = "live",
+            contextVersion = 1,
+            approach = Approach.CBT,
+            goalId = "cbt-situation",
+            utterances = listOf(
+                Utterance(SpeakerRole.UNCLEAR, "короткий шум"),
+                Utterance(SpeakerRole.INTERLOCUTOR, "Я прочитал сообщение начальника и сразу напрягся."),
+            ),
+        )
+        val outcome = kotlinx.coroutines.runBlocking { rules.suggest(context) }
+        val hint = (outcome as EngineOutcome.HintReady).hint
+        assertEquals(HintType.QUESTION, hint.type)
+        assertTrue(hint.cue.isNotBlank())
+    }
+
+    @Test
     fun safetyUsesOnlyLocalText() {
         val context = context("Я собираюсь покончить с собой сегодня.")
         assertTrue(SafetyDetector.localSignal(context))

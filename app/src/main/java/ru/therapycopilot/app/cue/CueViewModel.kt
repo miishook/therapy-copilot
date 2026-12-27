@@ -376,7 +376,13 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         }
         rememberHint(hint)
         val spoken = spokenText(hint) ?: run {
-            _state.update { it.copy(status = "Подсказка на экране. Эту метку вслух не произносят. Медиана не изменилась.") }
+            val lastRole = HearingRuntime.snapshot().utterances.lastOrNull()?.role
+            val why = when (lastRole) {
+                HeardRole.UNCLEAR -> "Последняя роль неясна, поэтому метка не звучит."
+                HeardRole.SPECIALIST -> "Последняя реплика ваша. Нажмите после слов собеседника."
+                else -> "Эту метку вслух не произносят."
+            }
+            _state.update { it.copy(status = "Подсказка на экране. $why Медиана не изменилась.") }
             return
         }
         if (!gate.voiceAllowed || !gate.stillCurrent(token)) {
