@@ -143,6 +143,30 @@ class SpeechCoreTest {
     }
 
     @Test
+    fun speakerTurnSplitCutsWhenTheSecondVoiceStarts() {
+        val windows = listOf(
+            SpeakerWindowScore(0, 1.0f),
+            SpeakerWindowScore(8_000, 0.82f),
+            SpeakerWindowScore(16_000, 0.74f),
+            SpeakerWindowScore(24_000, 0.31f),
+            SpeakerWindowScore(32_000, 0.28f),
+            SpeakerWindowScore(40_000, 0.25f),
+        )
+        assertEquals(24_000, SpeakerTurnSplit.cutAfterAnchor(64_000, windows))
+    }
+
+    @Test
+    fun speakerTurnSplitKeepsOneVoiceTogether() {
+        val windows = listOf(
+            SpeakerWindowScore(0, 1.0f),
+            SpeakerWindowScore(8_000, 0.80f),
+            SpeakerWindowScore(16_000, 0.77f),
+            SpeakerWindowScore(24_000, 0.73f),
+        )
+        assertEquals(null, SpeakerTurnSplit.cutAfterAnchor(48_000, windows))
+    }
+
+    @Test
     fun emptyReferenceWithoutHypothesisHasZeroError() {
         assertEquals(0.0, WordErrorRate.rate("", ""), 0.0)
         assertNull(CalibrationScore.score(emptyList(), emptyList()).roleAccuracy)

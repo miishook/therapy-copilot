@@ -20,7 +20,10 @@ import ru.therapycopilot.speech.HeardSegment
 import ru.therapycopilot.speech.RoleClassifier
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import ru.therapycopilot.speech.SpeakerTurnSplit
 
 class HearingCaptureService : Service() {
     private var worker: Thread? = null
@@ -99,10 +102,14 @@ class HearingCaptureService : Service() {
         val pending = LinkedBlockingQueue<PendingSegment>()
         val enroll = ArrayList<FloatArray>()
         val enrollAudio = ArrayList<Float>()
+        val openSpeech = ArrayList<Float>()
+        val openEmitted = AtomicInteger(0)
+        var openActive = false
+        val checkQueued = AtomicBoolean(false)
         var decoderDone = false
         val decoder = thread(name = "hearing-decode") {
             try {
-                decodeLoop(engine, mode, pending, enroll, enrollAudio) { decoderDone }
+                decodeLoop(engine, mode, pending, enroll, enrollAudio, openSpeech, openEmitted, checkQueued) { decoderDone }
             } finally {
                 decoderDone = true
             }
@@ -118,7 +125,26 @@ class HearingCaptureService : Service() {
                 for (i in 0 until read) floats[i] = buffer[i] / 32768f
                 val chunk = if (read == floats.size) floats else floats.copyOf(read)
                 engine.vad.acceptWaveform(chunk)
-                speechSamples += enqueueReady(engine, pending, trailingSilenceMs = SILENCE_MS)
+                if (mode != CaptureMode.ENROLL) {
+                    val speaking = engine.vad.isSpeechDetected()
+                    synchronized(openSpeech) {
+                        if (speaking) {
+                            if (!openActive) {
+                                openActive = true
+                                openSpeech.clear()
+                                openEmitted.set(0)
+                            }
+                            for (sample in chunk) openSpeech.add(sample)
+                            val grown = openSpeech.size - openEmitted.get()
+                            if (openSpeech.size >= SpeakerTurnSplit.MIN_PIECE_SAMPLES * 2 && grown >= SpeakerTurnSplit.HOP_SAMPLES && checkQueued.compareAndSet(false, true)) {
+                                pending.put(PendingSegment.CHECK)
+                            }
+                        } else if (openActive && engine.vad.empty()) {
+                            openActive = false
+                        }
+                    }
+                }
+                speechSamples += enqueueReady(engine, pending, openEmitted, trailingSilenceMs = SILENCE_MS)
                 if (mode == CaptureMode.ENROLL) {
                     val progress = (speechSamples / 16_000f / 25f).coerceAtMost(1f)
                     HearingRuntime.update { it.copy(enrollmentProgress = progress) }
@@ -128,7 +154,7 @@ class HearingCaptureService : Service() {
                 }
             }
             engine.vad.flush()
-            enqueueReady(engine, pending, trailingSilenceMs = 0)
+            enqueueReady(engine, pending, openEmitted, trailingSilenceMs = 0)
         } finally {
             pending.put(PendingSegment.END)
             decoder.join(20_000)
@@ -155,6 +181,7 @@ class HearingCaptureService : Service() {
     private fun enqueueReady(
         engine: SherpaEngine,
         pending: LinkedBlockingQueue<PendingSegment>,
+        openEmitted: AtomicInteger,
         trailingSilenceMs: Int,
     ): Int {
         var speechSamples = 0
@@ -164,7 +191,7 @@ class HearingCaptureService : Service() {
             val samples = segment.samples.copyOf()
             speechSamples += samples.size
             val speechEndedAt = SystemClock.elapsedRealtime() - trailingSilenceMs
-            pending.put(PendingSegment(samples, speechEndedAt))
+            pending.put(PendingSegment(samples, speechEndedAt, alreadyEmitted = openEmitted.get()))
             segment.samples.fill(0f)
         }
         return speechSamples
@@ -176,6 +203,9 @@ class HearingCaptureService : Service() {
         pending: LinkedBlockingQueue<PendingSegment>,
         enroll: MutableList<FloatArray>,
         enrollAudio: MutableList<Float>,
+        openSpeech: ArrayList<Float>,
+        openEmitted: AtomicInteger,
+        checkQueued: AtomicBoolean,
         stopped: () -> Boolean,
     ) {
         var nextId = 1
@@ -186,46 +216,105 @@ class HearingCaptureService : Service() {
                 continue
             }
             if (item.end) break
-            val samples = item.samples
-            val duration = samples.size / 16_000f
-            val text = engine.transcribe(samples)
-            val latency = SystemClock.elapsedRealtime() - item.speechEndedAt
-            val embedding = engine.embedding(samples)
-            if (mode == CaptureMode.ENROLL) {
-                if (embedding != null) enroll += embedding
-                if (enrollAudio.size < 30 * 16_000) {
-                    val room = 30 * 16_000 - enrollAudio.size
-                    val take = minOf(room, samples.size)
-                    for (i in 0 until take) enrollAudio += samples[i]
+            if (item.checkOpen) {
+                val snapshot: FloatArray
+                val emitted: Int
+                synchronized(openSpeech) {
+                    snapshot = FloatArray(openSpeech.size) { index -> openSpeech[index] }
+                    emitted = openEmitted.get()
                 }
+                if (emitted < snapshot.size) {
+                    val rest = snapshot.copyOfRange(emitted, snapshot.size)
+                    val cut = engine.speakerCut(rest)
+                    if (cut != null) {
+                        val piece = rest.copyOfRange(0, cut)
+                        nextId = publishPiece(engine, mode, piece, SystemClock.elapsedRealtime(), enroll, enrollAudio, nextId)
+                        openEmitted.addAndGet(cut)
+                        piece.fill(0f)
+                    }
+                    rest.fill(0f)
+                }
+                snapshot.fill(0f)
+                checkQueued.set(false)
+                continue
             }
-            val print = HearingRuntime.voicePrint
-            val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
-            val role = if (mode == CaptureMode.ENROLL) {
-                HeardRole.SPECIALIST
+            val samples = item.samples
+            val skip = item.alreadyEmitted.coerceIn(0, samples.size)
+            val rest = if (skip > 0 && samples.size - skip >= SpeakerTurnSplit.TAIL_SAMPLES) {
+                samples.copyOfRange(skip, samples.size)
+            } else if (skip > 0 && samples.size - skip < SpeakerTurnSplit.TAIL_SAMPLES) {
+                FloatArray(0)
             } else {
-                RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
+                samples
             }
-            val utterance = LiveUtterance(nextId++, role, text.ifBlank { "…" }, duration, latency, similarity)
-            HearingRuntime.update { current ->
-                val kept = (current.utterances + utterance).takeLast(12)
-                current.copy(
-                    utterances = kept,
-                    segments = current.segments + HeardSegment(role, text, duration, latency, similarity),
-                    status = "Идёт запись. Последняя реплика готова за $latency мс.",
-                )
+            val pieces = if (mode == CaptureMode.ENROLL || rest.isEmpty()) {
+                if (rest.isEmpty()) emptyList() else listOf(rest)
+            } else {
+                engine.splitSpeakerTurns(rest)
+            }
+            var consumed = 0
+            val total = pieces.sumOf { it.size }
+            for (piece in pieces) {
+                consumed += piece.size
+                val tailMs = ((total - consumed) * 1000L) / 16_000L
+                nextId = publishPiece(engine, mode, piece, item.speechEndedAt - tailMs, enroll, enrollAudio, nextId)
+                piece.fill(0f)
             }
             samples.fill(0f)
+            if (rest !== samples) rest.fill(0f)
         }
+    }
+
+    private fun publishPiece(
+        engine: SherpaEngine,
+        mode: CaptureMode,
+        samples: FloatArray,
+        speechEndedAt: Long,
+        enroll: MutableList<FloatArray>,
+        enrollAudio: MutableList<Float>,
+        nextId: Int,
+    ): Int {
+        val duration = samples.size / 16_000f
+        val text = engine.transcribe(samples)
+        val latency = SystemClock.elapsedRealtime() - speechEndedAt
+        val embedding = engine.embedding(samples)
+        if (mode == CaptureMode.ENROLL) {
+            if (embedding != null) enroll += embedding
+            if (enrollAudio.size < 30 * 16_000) {
+                val room = 30 * 16_000 - enrollAudio.size
+                val take = minOf(room, samples.size)
+                for (i in 0 until take) enrollAudio += samples[i]
+            }
+        }
+        val print = HearingRuntime.voicePrint
+        val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
+        val role = if (mode == CaptureMode.ENROLL) {
+            HeardRole.SPECIALIST
+        } else {
+            RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
+        }
+        val utterance = LiveUtterance(nextId, role, text.ifBlank { "…" }, duration, latency, similarity)
+        HearingRuntime.update { current ->
+            val kept = (current.utterances + utterance).takeLast(12)
+            current.copy(
+                utterances = kept,
+                segments = current.segments + HeardSegment(role, text, duration, latency, similarity),
+                status = "Идёт запись. Последняя реплика готова за $latency мс.",
+            )
+        }
+        return nextId + 1
     }
 
     private data class PendingSegment(
         val samples: FloatArray,
         val speechEndedAt: Long,
         val end: Boolean = false,
+        val checkOpen: Boolean = false,
+        val alreadyEmitted: Int = 0,
     ) {
         companion object {
             val END = PendingSegment(FloatArray(0), 0L, end = true)
+            val CHECK = PendingSegment(FloatArray(0), 0L, checkOpen = true)
         }
     }
 
@@ -284,6 +373,6 @@ class HearingCaptureService : Service() {
         const val EXTRA_SOURCE = "source"
         private const val CHANNEL_ID = "hearing"
         private const val NOTIFICATION_ID = 17
-        private const val SILENCE_MS = 350
+        private const val SILENCE_MS = 220
     }
 }

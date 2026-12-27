@@ -11,6 +11,9 @@ import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import java.io.File
+import ru.therapycopilot.speech.RoleClassifier
+import ru.therapycopilot.speech.SpeakerTurnSplit
+import ru.therapycopilot.speech.SpeakerWindowScore
 
 class SherpaEngine(modelRoot: File) {
     private val recognizer = OfflineRecognizer(
@@ -37,7 +40,7 @@ class SherpaEngine(modelRoot: File) {
             sileroVadModelConfig = SileroVadModelConfig(
                 model = File(modelRoot, "silero_vad.onnx").absolutePath,
                 threshold = 0.5f,
-                minSilenceDuration = 0.35f,
+                minSilenceDuration = 0.22f,
                 minSpeechDuration = 0.25f,
                 windowSize = 512,
                 maxSpeechDuration = 25f,
@@ -67,6 +70,32 @@ class SherpaEngine(modelRoot: File) {
         } finally {
             stream.release()
         }
+    }
+
+    fun splitSpeakerTurns(samples: FloatArray): List<FloatArray> {
+        val pieces = ArrayList<FloatArray>()
+        var rest = samples
+        while (true) {
+            val cut = speakerCut(rest) ?: break
+            pieces += rest.copyOfRange(0, cut)
+            rest = rest.copyOfRange(cut, rest.size)
+        }
+        pieces += rest
+        return pieces
+    }
+
+    fun speakerCut(samples: FloatArray): Int? {
+        if (samples.size < SpeakerTurnSplit.MIN_PIECE_SAMPLES * 2) return null
+        val anchor = embedding(samples.copyOfRange(0, SpeakerTurnSplit.WINDOW_SAMPLES)) ?: return null
+        val tailStart = samples.size - SpeakerTurnSplit.TAIL_SAMPLES
+        val tail = embedding(samples.copyOfRange(tailStart, samples.size)) ?: return null
+        if (RoleClassifier.cosine(anchor, tail) >= SpeakerTurnSplit.CHANGE_BELOW) return null
+        val windows = SpeakerTurnSplit.windowStarts(samples.size).mapNotNull { start ->
+            val piece = samples.copyOfRange(start, start + SpeakerTurnSplit.WINDOW_SAMPLES)
+            val embedding = embedding(piece) ?: return@mapNotNull null
+            SpeakerWindowScore(start, RoleClassifier.cosine(anchor, embedding))
+        }
+        return SpeakerTurnSplit.cutAfterAnchor(samples.size, windows)
     }
 
     fun embedding(samples: FloatArray): FloatArray? {

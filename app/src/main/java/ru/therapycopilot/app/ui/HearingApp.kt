@@ -97,7 +97,7 @@ fun HearingApp(
         }
         HearingScreen.CALIBRATE -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
-            Text("Двое читают текст на рабочем расстоянии от телефона. Сначала выберите источник микрофона.")
+            Text("Двое читают текст на рабочем расстоянии от телефона. Между репликами делайте короткую паузу. Сначала выберите источник микрофона.")
             Text(if (state.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MicSource.entries.forEach { source ->
