@@ -75,6 +75,38 @@ class HintCoreTest {
     }
 
     @Test
+    fun readableUnclearTurnStillGetsAHint() {
+        val context = DialogueContext(
+            meetingId = "live",
+            contextVersion = 1,
+            approach = Approach.CBT,
+            goalId = "cbt-situation",
+            utterances = listOf(
+                Utterance(SpeakerRole.UNCLEAR, "Я прочитал сообщение начальника и сразу напрягся."),
+            ),
+        )
+        val outcome = kotlinx.coroutines.runBlocking { rules.suggest(context) }
+        val hint = (outcome as EngineOutcome.HintReady).hint
+        assertEquals(HintType.QUESTION, hint.type)
+        assertTrue(hint.cue.isNotBlank())
+        assertTrue(validator.validate(hint, context).accepted)
+    }
+
+    @Test
+    fun fillerUnclearTurnStaysClarify() {
+        val context = DialogueContext(
+            meetingId = "live",
+            contextVersion = 1,
+            approach = Approach.MI,
+            goalId = "contact",
+            utterances = listOf(Utterance(SpeakerRole.UNCLEAR, "ммм это ну как бы")),
+        )
+        val outcome = kotlinx.coroutines.runBlocking { rules.suggest(context) }
+        val hint = (outcome as EngineOutcome.HintReady).hint
+        assertEquals(HintType.CLARIFY_ROLE, hint.type)
+    }
+
+    @Test
     fun earlierUnclearLineDoesNotSilenceAClearInterlocutorTurn() {
         val context = DialogueContext(
             meetingId = "live",
@@ -160,7 +192,7 @@ class HintCoreTest {
 
     @Test
     fun instructionVersionIsFixed() {
-        assertEquals("stage0-1", InstructionText.VERSION)
+        assertEquals("stage2-1", InstructionText.VERSION)
         assertTrue(InstructionText.SYSTEM.contains("basis"))
     }
 

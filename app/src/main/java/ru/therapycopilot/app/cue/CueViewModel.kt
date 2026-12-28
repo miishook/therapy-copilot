@@ -480,7 +480,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     private fun maybePrecompute(utterances: List<LiveUtterance>) {
         if (!BuildConfig.LAB || !_state.value.precompute || _state.value.engine != EngineKind.GIGACHAT) return
         val last = utterances.lastOrNull() ?: return
-        if (last.role != HeardRole.INTERLOCUTOR) return
+        if (last.role != HeardRole.INTERLOCUTOR && last.role != HeardRole.UNCLEAR) return
         if (wordCount(last.text) < 4) return
         val version = contextVersion
         precomputeJob = viewModelScope.launch {

@@ -66,7 +66,7 @@ class HintValidator {
         ) {
             reasons += "В полной фразе нужно обращение на «вы»"
         }
-        if (hint.basis.isBlank() || context.interlocutorTexts().none { it.contains(hint.basis) }) {
+        if (hint.basis.isBlank() || context.quotableTexts().none { it.contains(hint.basis) }) {
             reasons += "basis должен быть дословной цитатой из реплик собеседника"
         }
         if (repeatsKnown(hint, context)) {

@@ -17,13 +17,17 @@ class RuleBaselineEngine : HintEngine {
         if (SafetyDetector.localSignal(context)) {
             return EngineOutcome.HintReady(SafetyDetector.safetyHint(context))
         }
-        if (context.utterances.isEmpty() || context.utterances.last().role == SpeakerRole.UNCLEAR) {
+        if (context.utterances.isEmpty()) {
             return EngineOutcome.HintReady(emptyHint(HintType.CLARIFY_ROLE, context.approach))
         }
-        val last = context.lastInterlocutor()
-            ?: return EngineOutcome.HintReady(emptyHint(HintType.SILENCE, context.approach))
+        val latest = context.utterances.last()
+        val last = when {
+            latest.role == SpeakerRole.UNCLEAR -> latest
+            else -> context.lastInterlocutor()
+                ?: return EngineOutcome.HintReady(emptyHint(HintType.SILENCE, context.approach))
+        }
         val text = last.text.trim()
-        if (text.isEmpty() || looksUnreadable(text)) {
+        if (text.isEmpty() || looksUnreadable(text) || looksLikeFiller(text)) {
             return EngineOutcome.HintReady(emptyHint(HintType.CLARIFY_ROLE, context.approach))
         }
         val normalized = TextNorm.normalize(text)
@@ -143,5 +147,12 @@ class RuleBaselineEngine : HintEngine {
     private fun looksUnreadable(text: String): Boolean {
         val letters = text.count { it.isLetter() }
         return letters < 4
+    }
+
+    private fun looksLikeFiller(text: String): Boolean {
+        val words = TextNorm.normalize(text).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return true
+        val fillers = setOf("ммм", "мм", "м", "эээ", "ээ", "ааа", "аа", "ну", "это", "как", "бы", "типа", "вот")
+        return words.all { it in fillers }
     }
 }

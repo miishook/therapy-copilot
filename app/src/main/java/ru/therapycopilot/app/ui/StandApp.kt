@@ -199,7 +199,7 @@ private fun SummaryScreen(viewModel: StandViewModel, state: ru.therapycopilot.ap
             "${slice.engineId} / ${slice.modelId} / ${slice.approach.titleRu}: попыток ${slice.attempts}, валидных ${slice.valid}, отказов ${slice.refusals}, ошибок ${slice.errors}, сигналов безопасности ${slice.safety}, медиана ${slice.medianMs ?: "—"} мс, 95% ${slice.p95Ms ?: "—"} мс",
         )
     }
-    Text("Версия инструкции: stage0-1")
+    Text("Версия инструкции: stage2-1")
     OutlinedButton(onClick = viewModel::clearRatings) { Text("Стереть числовые оценки") }
 }
 
