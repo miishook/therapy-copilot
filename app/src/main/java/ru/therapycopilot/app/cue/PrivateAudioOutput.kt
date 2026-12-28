@@ -24,7 +24,6 @@ import ru.therapycopilot.audio.FocusPolicy
 import ru.therapycopilot.audio.OutputDevice
 import ru.therapycopilot.audio.OutputKind
 import ru.therapycopilot.audio.OutputPolicy
-import ru.therapycopilot.audio.PcmPlayback
 import ru.therapycopilot.audio.RouteDecision
 import ru.therapycopilot.speech.PcmAudio
 import java.util.concurrent.atomic.AtomicBoolean
@@ -163,8 +162,7 @@ class PrivateAudioOutput(
             playing.set(false)
             return PlayResult(PlayOutcome.SCREEN_ONLY, "Телефон не отдал звук приложению. Голос выключен.")
         }
-        val prepared = PcmPlayback.prepare(audio.samples, audio.sampleRate)
-        val created = buildTrack(prepared.sampleRate)
+        val created = buildTrack(audio.sampleRate)
         track = created
         return try {
             if (!created.setPreferredDevice(device)) {
@@ -173,31 +171,21 @@ class PrivateAudioOutput(
             }
             created.play()
             val written = IntArray(1)
-            val waiting = awaitHeadset(created, target, prepared.sampleRate, shouldCancel, written)
+            val waiting = awaitHeadset(created, target, audio.sampleRate, shouldCancel, written)
             if (waiting != null) return waiting
-            val pcm = toShorts(prepared.samples)
+            val pcm = toShorts(audio.samples)
             var offset = 0
             var started = false
-            var unknownRoute = 0
             while (offset < pcm.size) {
                 if (cancelled.get() || shouldCancel()) {
                     stopTrack(created)
                     return PlayResult(PlayOutcome.STOPPED, "Озвучка остановлена. Пропущенная метка не повторяется.")
                 }
-                val routed = created.routedDevice
-                if (routed == null) {
-                    unknownRoute += 1
-                    if (unknownRoute >= 6) {
-                        stopTrack(created)
-                        return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(null))
-                    }
-                } else if (!routeOk(created, target)) {
+                if (!routeOk(created, target)) {
                     stopTrack(created)
-                    return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(routed.type))
-                } else {
-                    unknownRoute = 0
+                    return PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(created.routedDevice?.type))
                 }
-                val wrote = created.write(pcm, offset, minOf(4_800, pcm.size - offset))
+                val wrote = created.write(pcm, offset, minOf(512, pcm.size - offset))
                 if (wrote <= 0) {
                     stopTrack(created)
                     return PlayResult(PlayOutcome.STOPPED, "Озвучка остановилась. Пропущенная метка не повторяется.")
@@ -209,7 +197,7 @@ class PrivateAudioOutput(
                     onAudible()
                 }
             }
-            if (started) drain(created, written[0], prepared.sampleRate)
+            if (started) drain(created, written[0], audio.sampleRate)
             if (started) PlayResult(PlayOutcome.PLAYED) else PlayResult(PlayOutcome.SCREEN_ONLY, OutputPolicy.routeFailure(null))
         } catch (_: Exception) {
             stopTrack(created)
@@ -314,7 +302,7 @@ class PrivateAudioOutput(
                     .build(),
             )
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(min * 2, sampleRate * 4))
+            .setBufferSizeInBytes(maxOf(min, sampleRate))
             .build()
     }
 
@@ -355,7 +343,7 @@ class PrivateAudioOutput(
     private fun attributes(): AudioAttributes =
         AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
     private fun sameOutput(info: AudioDeviceInfo, target: OutputDevice): Boolean =

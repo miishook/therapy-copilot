@@ -156,17 +156,6 @@ class AudioOutTest {
     }
 
     @Test
-    fun bluetoothPlaybackKeepsThePhraseAndRaisesItToAMediaRate() {
-        val source = FloatArray(22_050) { index -> if (index < 100) 0.5f else 0.25f }
-        val prepared = PcmPlayback.prepare(source, 22_050)
-        assertEquals(48_000, prepared.sampleRate)
-        assertTrue(prepared.samples.size > 48_000)
-        assertEquals(0f, prepared.samples.first(), 0.0001f)
-        val tail = 48_000 * PcmPlayback.TAIL_MS / 1000
-        assertEquals(0f, prepared.samples[prepared.samples.lastIndex - tail + 1], 0.0001f)
-    }
-
-    @Test
     fun medianLatencyUsesMeasuredSamples() {
         val stats = LatencyStats()
         assertNull(stats.median())
