@@ -15,6 +15,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import ru.therapycopilot.audio.AndroidInputTypes
+import ru.therapycopilot.audio.InputPolicy
 import ru.therapycopilot.speech.HeardRole
 import ru.therapycopilot.speech.HeardSegment
 import ru.therapycopilot.speech.RoleClassifier
@@ -30,6 +32,10 @@ class HearingCaptureService : Service() {
     @Volatile private var running = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var engine: SherpaEngine? = null
+    private var selectedInputId: Int = -1
+    private var selectedInputType: Int = AndroidInputTypes.BUILTIN_MIC
+    private var selectedInputName: String = ""
+    private var lastRouteNote: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,6 +47,9 @@ class HearingCaptureService : Service() {
         }
         val mode = runCatching { CaptureMode.valueOf(intent?.getStringExtra(EXTRA_MODE) ?: "") }.getOrDefault(CaptureMode.LISTEN)
         val source = runCatching { MicSource.valueOf(intent?.getStringExtra(EXTRA_SOURCE) ?: "") }.getOrDefault(MicSource.VOICE_RECOGNITION)
+        selectedInputId = intent?.getIntExtra(EXTRA_INPUT_ID, -1) ?: -1
+        selectedInputType = intent?.getIntExtra(EXTRA_INPUT_TYPE, AndroidInputTypes.BUILTIN_MIC) ?: AndroidInputTypes.BUILTIN_MIC
+        selectedInputName = intent?.getStringExtra(EXTRA_INPUT_NAME).orEmpty()
         startForeground(
             NOTIFICATION_ID,
             notification(),
@@ -79,7 +88,10 @@ class HearingCaptureService : Service() {
                     throw IllegalStateException("Микрофон не открылся")
                 }
                 record.startRecording()
-                keepBuiltInMic(record)
+                applyPreferredInput(record)
+                HearingRuntime.update {
+                    it.copy(status = "Идёт запись. Микрофон: ${InputPolicy.title(selectedInputName, selectedInputType)}. Можно погасить экран.")
+                }
                 loop(loaded, record, mode)
             } catch (error: Exception) {
                 HearingRuntime.update {
@@ -96,6 +108,9 @@ class HearingCaptureService : Service() {
                 engine?.release()
                 engine = null
                 running = false
+                if (InputPolicy.wirelessBluetooth(selectedInputType)) {
+                    WirelessMicRoute.release(getSystemService(AudioManager::class.java))
+                }
                 releaseWakeLock()
                 HearingRuntime.update { current ->
                     current.copy(recording = false, speaking = false, status = if (current.recording) "Запись остановлена." else current.status)
@@ -120,17 +135,35 @@ class HearingCaptureService : Service() {
                 decoderDone = true
             }
         }
-        val buffer = ShortArray(512)
+        val channels = record.channelCount.coerceAtLeast(1)
+        val buffer = ShortArray(512 * channels)
         val floats = FloatArray(512)
         var speechSamples = 0
         var lastSpeaking = false
+        var lastRouteCheck = 0L
         val started = SystemClock.elapsedRealtime()
         try {
             while (running) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastRouteCheck > 1_500) {
+                    applyPreferredInput(record)
+                    lastRouteCheck = now
+                }
                 val read = record.read(buffer, 0, buffer.size)
                 if (read <= 0) continue
-                for (i in 0 until read) floats[i] = buffer[i] / 32768f
-                val chunk = if (read == floats.size) floats else floats.copyOf(read)
+                val frames = if (channels == 1) {
+                    for (i in 0 until read) floats[i] = buffer[i] / 32768f
+                    read
+                } else {
+                    val count = read / channels
+                    for (i in 0 until count) {
+                        var sum = 0
+                        for (channel in 0 until channels) sum += buffer[i * channels + channel]
+                        floats[i] = (sum / channels) / 32768f
+                    }
+                    count
+                }
+                val chunk = if (frames == floats.size) floats else floats.copyOf(frames)
                 if (HearingRuntime.playbackActive) {
                     if (lastSpeaking) {
                         lastSpeaking = false
@@ -338,38 +371,86 @@ class HearingCaptureService : Service() {
     }
 
     private fun openRecorder(source: MicSource): AudioRecord {
-        val audioSource = if (source == MicSource.MIC) {
-            MediaRecorder.AudioSource.MIC
-        } else {
-            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val wireless = InputPolicy.wirelessBluetooth(selectedInputType)
+        val audioSource = when {
+            wireless -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            source == MicSource.MIC -> MediaRecorder.AudioSource.MIC
+            else -> MediaRecorder.AudioSource.VOICE_RECOGNITION
         }
-        val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val record = AudioRecord(
-            audioSource,
-            16_000,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(min, 16_000 * 2 * 3),
-        )
         val manager = getSystemService(AudioManager::class.java)
-        MediaRouteKeeper.keepMediaPlayback(manager)
-        preferBuiltInMic(record, manager)
+        if (wireless) {
+            if (InputPolicy.earpieceMic(selectedInputName, selectedInputType, WirelessMicRoute.headsetNames(manager))) {
+                throw IllegalStateException("Микрофон наушника не используется. Выберите отдельный беспроводной микрофон.")
+            }
+            if (!WirelessMicRoute.activate(manager, selectedInputName, selectedInputType)) {
+                throw IllegalStateException("Беспроводной микрофон не открылся. Подключите его в настройках Bluetooth и выберите снова.")
+            }
+        } else {
+            MediaRouteKeeper.keepMediaPlayback(manager)
+        }
+        val mono = buildRecorder(audioSource, AudioFormat.CHANNEL_IN_MONO)
+        val record = if (mono.state == AudioRecord.STATE_INITIALIZED) {
+            mono
+        } else {
+            mono.release()
+            buildRecorder(audioSource, AudioFormat.CHANNEL_IN_STEREO)
+        }
+        applyPreferredInput(record)
         return record
     }
 
-    private fun keepBuiltInMic(record: AudioRecord) {
-        val manager = getSystemService(AudioManager::class.java)
-        MediaRouteKeeper.keepMediaPlayback(manager)
-        preferBuiltInMic(record, manager)
+    private fun buildRecorder(audioSource: Int, channelMask: Int): AudioRecord {
+        val min = AudioRecord.getMinBufferSize(16_000, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+        return AudioRecord(
+            audioSource,
+            16_000,
+            channelMask,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(min, 16_000 * 2 * 3),
+        )
     }
 
-    private fun preferBuiltInMic(record: AudioRecord, manager: AudioManager) {
-        val builtIn = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        if (builtIn != null) {
-            record.preferredDevice = builtIn
+    private fun applyPreferredInput(record: AudioRecord) {
+        val manager = getSystemService(AudioManager::class.java)
+        val wireless = InputPolicy.wirelessBluetooth(selectedInputType)
+        if (!wireless) {
+            MediaRouteKeeper.keepMediaPlayback(manager)
+        }
+        val headsetNames = WirelessMicRoute.headsetNames(manager)
+        val inputs = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        val chosen = inputs.firstOrNull {
+            it.id == selectedInputId && InputPolicy.allowed(it.type) && !InputPolicy.earpieceMic(inputName(it), it.type, headsetNames)
+        } ?: inputs.firstOrNull {
+            InputPolicy.allowed(it.type) &&
+                it.type == selectedInputType &&
+                InputPolicy.sameName(inputName(it), selectedInputName) &&
+                !InputPolicy.earpieceMic(inputName(it), it.type, headsetNames)
+        }
+        val fallback = chosen == null && InputPolicy.external(selectedInputType)
+        val device = chosen ?: inputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        if (device != null) {
+            record.preferredDevice = device
+        }
+        val routed = record.routedDevice
+        val note = when {
+            wireless && routed != null && routed.type == AudioDeviceInfo.TYPE_BUILTIN_MIC ->
+                "Беспроводной микрофон ещё не отдаёт звук. Подождите пару секунд и говорите в него."
+            !wireless && routed != null && InputPolicy.earpieceMic(inputName(routed), routed.type, headsetNames) ->
+                "Телефон открыл микрофон наушника. Остановите запись и выберите микрофон телефона или отдельный беспроводной микрофон."
+            fallback ->
+                "Внешний микрофон отключился. Запись идёт с микрофона телефона."
+            routed != null && device != null && routed.id != device.id && InputPolicy.allowed(routed.type) ->
+                "Идёт запись. Микрофон: ${InputPolicy.title(inputName(routed), routed.type)}."
+            else -> ""
+        }
+        if (note.isNotBlank() && note != lastRouteNote) {
+            lastRouteNote = note
+            HearingRuntime.update { it.copy(status = note) }
         }
     }
+
+    private fun inputName(info: AudioDeviceInfo): String =
+        info.productName?.toString()?.ifBlank { null } ?: InputPolicy.title("", info.type)
 
     private fun stopCapture() {
         running = false
@@ -400,6 +481,9 @@ class HearingCaptureService : Service() {
         const val ACTION_STOP = "ru.therapycopilot.app.STOP_HEARING"
         const val EXTRA_MODE = "mode"
         const val EXTRA_SOURCE = "source"
+        const val EXTRA_INPUT_ID = "input_id"
+        const val EXTRA_INPUT_TYPE = "input_type"
+        const val EXTRA_INPUT_NAME = "input_name"
         private const val CHANNEL_ID = "hearing"
         private const val NOTIFICATION_ID = 17
         private const val SILENCE_MS = 220

@@ -64,6 +64,7 @@ fun CueScreen(
         while (true) {
             kotlinx.coroutines.delay(2_000)
             cueViewModel.refreshDevices()
+            hearingViewModel.refreshInputs()
         }
     }
 
@@ -71,6 +72,7 @@ fun CueScreen(
     Text("Наушник. Учебная тренировка. Подсказка всегда есть на экране.")
     Text(cue.ttsMessage)
     Text(if (hearing.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста на экране слуха.")
+    MicPicker(hearingViewModel, enabled = !hearing.live.recording)
     if (hearing.live.recording) {
         Button(onClick = hearingViewModel::stop) { Text("Остановить запись") }
     } else {

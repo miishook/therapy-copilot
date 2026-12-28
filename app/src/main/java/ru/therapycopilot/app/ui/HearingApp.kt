@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import ru.therapycopilot.app.hearing.CaptureMode
 import ru.therapycopilot.app.hearing.HearingScreen
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.hearing.MicSource
+import ru.therapycopilot.audio.InputPolicy
 import ru.therapycopilot.speech.CalibrationScript
 import ru.therapycopilot.speech.HeardRole
 
@@ -45,7 +47,20 @@ fun HearingApp(
         val mic = granted[Manifest.permission.RECORD_AUDIO] == true
         val mode = pendingMode
         pendingMode = null
+        viewModel.refreshInputs()
         if (mic && mode != null) viewModel.start(mode)
+    }
+    val bluetoothLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        viewModel.refreshInputs()
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            bluetoothLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            viewModel.refreshInputs()
+        }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importArchive(uri)
@@ -62,6 +77,7 @@ fun HearingApp(
             val needed = buildList {
                 add(Manifest.permission.RECORD_AUDIO)
                 if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
             }
             permissionLauncher.launch(needed.toTypedArray())
         }
@@ -76,6 +92,7 @@ fun HearingApp(
             }
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
+            MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
             Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady) { Text("Калибровка") }
@@ -85,6 +102,7 @@ fun HearingApp(
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Прочитайте текст 20–30 секунд. Приложение запомнит голос специалиста.")
+            MicPicker(viewModel, enabled = !state.live.recording)
             Text(CalibrationScript.enrollmentText)
             OutlinedButton(onClick = { viewModel.setPersistPrint(!state.persistPrint) }) {
                 Text(if (state.persistPrint) "Сохранить отпечаток зашифрованным: да" else "Сохранить отпечаток зашифрованным: нет")
@@ -100,7 +118,8 @@ fun HearingApp(
         }
         HearingScreen.CALIBRATE -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
-            Text("Двое читают текст на рабочем расстоянии от телефона. Между репликами делайте короткую паузу. Сначала выберите источник микрофона.")
+            Text("Двое читают текст на рабочем расстоянии от телефона. Между репликами делайте короткую паузу. Сначала выберите микрофон и источник.")
+            MicPicker(viewModel, enabled = !state.live.recording)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MicSource.entries.forEach { source ->
@@ -136,6 +155,7 @@ fun HearingApp(
         HearingScreen.LISTEN -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Нажмите «Начать» на открытом экране. Потом экран можно погасить: запись останется в уведомлении.")
+            MicPicker(viewModel, enabled = !state.live.recording)
             if (state.live.recording) {
                 Button(onClick = viewModel::stop) { Text("Остановить") }
             } else {
@@ -153,6 +173,34 @@ fun HearingApp(
                 onBack = { viewModel.open(HearingScreen.HOME) },
             )
         }
+    }
+}
+
+@Composable
+fun MicPicker(viewModel: HearingViewModel, enabled: Boolean) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshInputs() }
+    Text("Микрофон")
+    Text("По умолчанию запись идёт с микрофона телефона. Подключите беспроводной микрофон в настройках Bluetooth телефона и выберите его здесь. Микрофон наушника для подсказок не выбирается.")
+    OutlinedButton(onClick = viewModel::refreshInputs, enabled = enabled) { Text("Обновить список микрофонов") }
+    if (state.inputs.none { InputPolicy.wirelessBluetooth(it.type) }) {
+        Text("Беспроводной микрофон пока не найден. Подключите его по Bluetooth и обновите список.")
+    }
+    state.inputs.forEach { device ->
+        OutlinedButton(
+            onClick = { viewModel.selectInput(device) },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val title = InputPolicy.title(device.name, device.type)
+            Text(if (state.selectedInput?.id == device.id) "Выбран: $title" else title)
+        }
+    }
+    state.rejectedInputs.map { InputPolicy.rejectedLine(it.name, it.type) }.distinct().forEach { line ->
+        Text(line)
+    }
+    state.selectedInput?.let { selected ->
+        Text("Сейчас выбран: ${InputPolicy.title(selected.name, selected.type)}")
     }
 }
 

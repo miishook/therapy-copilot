@@ -5,6 +5,7 @@ import android.os.Build
 
 object MediaRouteKeeper {
     fun keepMediaPlayback(manager: AudioManager) {
+        if (HearingRuntime.bluetoothMicCapture) return
         manager.mode = AudioManager.MODE_NORMAL
         if (Build.VERSION.SDK_INT >= 31) {
             runCatching { manager.clearCommunicationDevice() }

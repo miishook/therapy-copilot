@@ -8,6 +8,18 @@ import org.junit.Test
 
 class AudioOutTest {
     @Test
+    fun wirelessMicIsAllowedAndCueHeadsetMicIsNot() {
+        assertTrue(InputPolicy.allowed(AndroidInputTypes.BUILTIN_MIC))
+        assertTrue(InputPolicy.wirelessBluetooth(AndroidInputTypes.BLUETOOTH_SCO))
+        assertTrue(InputPolicy.wirelessBluetooth(AndroidInputTypes.BLE_HEADSET))
+        assertTrue(InputPolicy.allowed(AndroidInputTypes.BLUETOOTH_SCO))
+        assertTrue(InputPolicy.earpieceMic("JBL VIBE BEAM", AndroidInputTypes.BLUETOOTH_SCO, listOf("JBL VIBE BEAM")))
+        assertFalse(InputPolicy.earpieceMic("Hollyland Lark", AndroidInputTypes.BLUETOOTH_SCO, listOf("JBL VIBE BEAM")))
+        assertEquals("Беспроводной микрофон: Hollyland Lark", InputPolicy.title("Hollyland Lark", AndroidInputTypes.BLUETOOTH_SCO))
+        assertEquals("Микрофон наушника не используется: JBL", InputPolicy.rejectedLine("JBL", AndroidInputTypes.BLUETOOTH_SCO))
+    }
+
+    @Test
     fun headsetTypesAreAllowedAndSpeakerCarUnknownAreNot() {
         assertTrue(OutputPolicy.allowed(AndroidOutputTypes.WIRED_HEADSET))
         assertTrue(OutputPolicy.allowed(AndroidOutputTypes.WIRED_HEADPHONES))

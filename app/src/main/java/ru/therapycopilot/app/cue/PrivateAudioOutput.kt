@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import ru.therapycopilot.app.hearing.HearingRuntime
 import ru.therapycopilot.app.hearing.MediaRouteKeeper
 import ru.therapycopilot.audio.AndroidOutputTypes
 import ru.therapycopilot.audio.FocusPolicy
@@ -118,6 +119,7 @@ class PrivateAudioOutput(
     }
 
     fun keepMediaRoute() {
+        if (HearingRuntime.bluetoothMicCapture) return
         MediaRouteKeeper.keepMediaPlayback(audioManager)
     }
 
