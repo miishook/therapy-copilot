@@ -12,7 +12,8 @@ data class GigaChatEndpoints(
 object GigaChatModels {
     const val DEFAULT = "GigaChat-2-Pro"
     const val COMPARE = "GigaChat-2"
-    val selectable = listOf(DEFAULT, COMPARE, "GigaChat-2-Max")
+    const val ULTRA = "GigaChat-3-Ultra"
+    val selectable = listOf(DEFAULT, COMPARE, "GigaChat-2-Max", ULTRA)
 }
 
 data class GigaChatTimeouts(

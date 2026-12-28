@@ -280,6 +280,22 @@ class StandViewModel(
         _state.update { it.copy(screen = StandScreen.HOME, engine = EngineKind.RULES, cloud = cloud.status()) }
     }
 
+    fun startUltraCheck() {
+        cloud.selectModel("GigaChat-3-Ultra")
+        contextVersion += 1
+        val consented = cloud.status().consentGranted
+        _state.update {
+            it.copy(
+                comparisonPass = false,
+                hideModelName = false,
+                engine = if (consented) EngineKind.GIGACHAT else it.engine,
+                screen = if (consented) StandScreen.HOME else StandScreen.CONSENT,
+                consentText = if (consented) it.consentText else cloud.describeRequest(dialogueContext(it.current ?: catalog.first())),
+                cloud = cloud.status(),
+            )
+        }
+    }
+
     fun startLiteComparison() {
         cloud.selectModel("GigaChat-2")
         contextVersion += 1

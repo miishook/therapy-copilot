@@ -37,6 +37,13 @@ class GigaChatClientTest {
     }
 
     @Test
+    fun defaultModelStaysProAndUltraIsSelectable() {
+        assertEquals("GigaChat-2-Pro", GigaChatModels.DEFAULT)
+        assertTrue(GigaChatModels.selectable.contains(GigaChatModels.ULTRA))
+        assertEquals("GigaChat-2-Pro", CloudSession().selectedModel)
+    }
+
+    @Test
     fun oauthSendsExpectedHeadersAndDoesNotReencodeKey() = runBlocking {
         val key = "already-basic-key"
         val tokens = provider(key)

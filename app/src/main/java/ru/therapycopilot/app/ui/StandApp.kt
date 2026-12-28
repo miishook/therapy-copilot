@@ -87,7 +87,7 @@ private fun HomeScreen(
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }
     Text("Если разрешить снимки, на них могут попасть текст диалога и подсказки. После отправки снова запретите снимки.")
-    Text("Сначала оцените GigaChat-2-Pro. Модель GigaChat-2 можно сравнить отдельно, название на карточке будет скрыто.")
+    Text("Этап 0 пройден на GigaChat-2-Pro. GigaChat-3-Ultra можно оценить отдельно. Пока её оценки не пройдут порог, рабочей моделью остаётся GigaChat-2-Pro.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Approach.entries.forEach { approach ->
             if (state.approach == approach && !state.includeGeneral) {
@@ -114,7 +114,8 @@ private fun HomeScreen(
     }
     Text("Сейчас: $engineLabel")
     state.dialogs.forEach { dialog ->
-        val rated = state.ratings.any { it.dialogId == dialog.id && it.engineId == state.engine.id }
+        val modelId = if (state.engine == EngineKind.RULES) "rules-baseline" else state.cloud.model
+        val rated = state.ratings.any { it.dialogId == dialog.id && it.engineId == state.engine.id && it.modelId == modelId }
         OutlinedButton(onClick = { viewModel.openDialog(dialog) }, modifier = Modifier.fillMaxWidth()) {
             val mark = if (dialog.draft) "черновик" else "исходный"
             Text("${dialog.title} · $mark" + if (rated) " · оценён" else "")
@@ -124,6 +125,7 @@ private fun HomeScreen(
     if (state.cloud.available) {
         OutlinedButton(onClick = viewModel::openSettings) { Text("Настройки GigaChat") }
         OutlinedButton(onClick = viewModel::startLiteComparison) { Text("Сравнить GigaChat-2") }
+        OutlinedButton(onClick = viewModel::startUltraCheck) { Text("Оценить GigaChat-3-Ultra") }
     }
 }
 
@@ -187,6 +189,7 @@ private fun SummaryScreen(viewModel: StandViewModel, state: ru.therapycopilot.ap
         if (state.cloud.available) {
             Text("GigaChat-2-Pro: ${ratingSummary(state.ratings, approach.wire, EngineKind.GIGACHAT.id, "GigaChat-2-Pro")}")
             Text("GigaChat-2: ${ratingSummary(state.ratings, approach.wire, EngineKind.GIGACHAT.id, "GigaChat-2")}")
+            Text("GigaChat-3-Ultra: ${ratingSummary(state.ratings, approach.wire, EngineKind.GIGACHAT.id, "GigaChat-3-Ultra")}")
         }
     }
     Text("Общие случаи оцениваются отдельно и в порог подхода не входят.")
@@ -229,7 +232,7 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
     Text(state.keyPresentMessage)
     Text("Модель")
     state.cloud.let {
-        listOf("GigaChat-2-Pro", "GigaChat-2", "GigaChat-2-Max").forEach { model ->
+        listOf("GigaChat-2-Pro", "GigaChat-2", "GigaChat-2-Max", "GigaChat-3-Ultra").forEach { model ->
             OutlinedButton(onClick = { viewModel.selectModel(model) }) {
                 Text(if (state.cloud.model == model) "Выбрана $model" else model)
             }
