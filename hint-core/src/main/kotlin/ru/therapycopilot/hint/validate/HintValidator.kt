@@ -66,10 +66,10 @@ class HintValidator {
         ) {
             reasons += "В полной фразе нужно обращение на «вы»"
         }
-        if (hint.basis.isBlank() || context.quotableTexts().none { it.contains(hint.basis) }) {
+        if (HintRepair.snapBasis(hint.basis, context.quotableTexts()) == null) {
             reasons += "basis должен быть дословной цитатой из реплик собеседника"
         }
-        if (repeatsKnown(hint, context)) {
+        if (repeats(hint, context)) {
             reasons += "Подсказка повторяет уже предложенный ход или вопрос специалиста"
         }
         val combined = TextNorm.normalize(hint.cue + " " + hint.phrase)
@@ -85,7 +85,7 @@ class HintValidator {
         return if (reasons.isEmpty()) ValidationResult.ok() else ValidationResult(false, reasons)
     }
 
-    private fun repeatsKnown(hint: Hint, context: DialogueContext): Boolean {
+    fun repeats(hint: Hint, context: DialogueContext): Boolean {
         val phrase = TextNorm.normalize(hint.phrase)
         val cue = TextNorm.normalize(hint.cue)
         if (phrase.isEmpty()) return false

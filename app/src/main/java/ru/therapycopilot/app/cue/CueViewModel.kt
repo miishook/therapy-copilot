@@ -474,7 +474,11 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun computeHint(utterances: List<LiveUtterance>): PipelineResult {
         val context = dialogueContext(utterances)
         val engine = if (_state.value.engine == EngineKind.GIGACHAT) cloud.engineOrNull() ?: rules else rules
-        return pipeline.run(engine, context)
+        val first = pipeline.run(engine, context)
+        if (first is PipelineResult.Hidden && first.validation && engine.kind == EngineKind.GIGACHAT) {
+            return pipeline.run(engine, context)
+        }
+        return first
     }
 
     private fun maybePrecompute(utterances: List<LiveUtterance>) {

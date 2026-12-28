@@ -61,6 +61,36 @@ class HintCoreTest {
     }
 
     @Test
+    fun validatorAcceptsBasisDespiteCaseAndPunctuation() {
+        val context = context("Чтобы не тревожиться, перестал ездить к друзьям. Скучаю по ним.")
+        val hint = Hint(
+            type = HintType.QUESTION,
+            approach = Approach.ACT,
+            cue = "Что важно в друзьях?",
+            phrase = "Что для вас особенно важно в этих встречах?",
+            basis = "«Скучаю по ним!»",
+            confidence = Confidence.MEDIUM,
+        )
+        assertTrue(validator.validate(hint, context).reasons.joinToString(), validator.validate(hint, context).accepted)
+    }
+
+    @Test
+    fun repeatedRuleHintGetsAPhraseWithFormalAddress() {
+        val firstContext = DialogueContext(
+            meetingId = "live",
+            contextVersion = 1,
+            approach = Approach.MI,
+            goalId = "contact",
+            utterances = listOf(Utterance(SpeakerRole.INTERLOCUTOR, "Мне тяжело говорить об этом вслух.")),
+        )
+        val first = kotlinx.coroutines.runBlocking { rules.suggest(firstContext) } as EngineOutcome.HintReady
+        val secondContext = firstContext.copy(previousPhrases = listOf(first.hint.phrase), previousCues = listOf(first.hint.cue))
+        val second = kotlinx.coroutines.runBlocking { rules.suggest(secondContext) } as EngineOutcome.HintReady
+        assertTrue(second.hint.phrase.contains("вы", ignoreCase = true) || second.hint.phrase.contains("вас", ignoreCase = true))
+        assertTrue(validator.validate(second.hint, secondContext).reasons.joinToString(), validator.validate(second.hint, secondContext).accepted)
+    }
+
+    @Test
     fun validatorAcceptsSourceQuestion() {
         val context = context("Чтобы не тревожиться, перестал ездить к друзьям. Скучаю по ним.")
         val hint = Hint(

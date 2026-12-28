@@ -8,6 +8,7 @@ import ru.therapycopilot.hint.model.HintType
 import ru.therapycopilot.hint.model.SpeakerRole
 import ru.therapycopilot.hint.safety.SafetyDetector
 import ru.therapycopilot.hint.text.TextNorm
+import ru.therapycopilot.hint.validate.HintValidator
 
 class RuleBaselineEngine : HintEngine {
     override val kind: EngineKind = EngineKind.RULES
@@ -113,11 +114,11 @@ class RuleBaselineEngine : HintEngine {
     )
 
     private fun avoidRepeat(hint: Hint, context: DialogueContext, source: String): Hint {
-        val phrase = TextNorm.normalize(hint.phrase)
-        val repeated = context.previousPhrases.any { TextNorm.normalize(it) == phrase } ||
-            context.specialistTexts().any { TextNorm.normalize(it) == phrase }
-        if (!repeated) return hint
-        return question(context, source, "Что было дальше?", "Что произошло сразу после этого?")
+        val validator = HintValidator()
+        if (!validator.repeats(hint, context)) return hint
+        val next = question(context, source, "Что было дальше?", "Что вы сделали сразу после этого?")
+        if (!validator.repeats(next, context)) return next
+        return question(context, source, "Что сейчас важнее?", "Что для вас сейчас важнее всего?")
     }
 
     private fun emptyHint(type: HintType, approach: Approach): Hint = Hint(
