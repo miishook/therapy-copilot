@@ -34,6 +34,19 @@ jobs:
       - name: Assemble debug APKs
         run: ./gradlew :app:assembleOfflineDebug :app:assembleLabDebug --stacktrace
 
+      - name: Check stable debug signature
+        run: |
+          LAB=$(find app/build/outputs/apk/lab/debug -name "*.apk" | head -n 1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -n 1)
+          EXPECTED=$(keytool -list -v -keystore app/debug.keystore -alias androiddebugkey -storepass android | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          ACTUAL=$("$APKSIGNER" verify --print-certs "$LAB" | awk '/SHA-256 digest:/{print $NF; exit}')
+          echo "expected=$EXPECTED"
+          echo "actual=$ACTUAL"
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "lab APK must be signed with the committed debug keystore"
+            exit 1
+          fi
+
       - name: Check manifests
         run: |
           OFFLINE=$(find app/build/outputs/apk/offline/debug -name "*.apk" | head -n 1)
