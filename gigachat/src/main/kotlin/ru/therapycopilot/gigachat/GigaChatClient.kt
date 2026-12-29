@@ -31,6 +31,9 @@ class GigaChatClient(
         return parsed.data.map { ModelInfo(it.id, it.type) }
     }
 
+    /** Speech uploads and deletions, ordered ahead of hints. */
+    suspend fun <T> speech(call: suspend () -> T): T = http.speech(call)
+
     suspend fun complete(body: String, stillCurrent: () -> Boolean): HttpTextResponse {
         val response = authorized(stillCurrent) { token -> http.chat(token, body) }
         if (!stillCurrent()) {

@@ -89,6 +89,10 @@ fun SoundCheckScreen(check: SoundCheckViewModel, hearing: HearingViewModel, onBa
         Text(state.status)
     }
     if (state.details.isNotBlank()) Text(state.details)
+    if (state.transcript.isNotBlank()) {
+        ru.therapycopilot.app.ui.CloudBanner()
+        Text(state.transcript)
+    }
     Text("Звук идёт в подключённые наушники, а без них — в динамик телефона.")
 
     Text("Источник звука")

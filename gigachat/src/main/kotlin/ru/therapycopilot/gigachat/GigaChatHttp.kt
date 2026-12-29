@@ -1,10 +1,14 @@
 package ru.therapycopilot.gigachat
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,7 +29,7 @@ class GigaChatHttp(
     private val endpoints: GigaChatEndpoints,
     timeoutMillis: Long,
     client: OkHttpClient? = null,
-    private val lane: Mutex? = null,
+    private val lane: CloudLane? = null,
 ) {
     private val http = client ?: OkHttpClient.Builder()
         .followRedirects(false)
@@ -57,6 +61,17 @@ class GigaChatHttp(
             .header("Accept", "application/json")
             .build()
         return execute(request)
+    }
+
+    /** Speech requests may run while a background hint holds the lane; the lane itself orders them. */
+    suspend fun <T> speech(call: suspend () -> T): T = when {
+        lane == null -> call()
+        currentCoroutineContext()[SpeechTurn] != null -> call()
+        else -> lane.speech { withContext(SpeechTurn()) { call() } }
+    }
+
+    private class SpeechTurn : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<SpeechTurn>
     }
 
     suspend fun chat(accessToken: String, jsonBody: String): HttpTextResponse {
@@ -97,26 +112,33 @@ class GigaChatHttp(
     }
 
     private suspend fun execute(request: Request): HttpTextResponse =
-        if (lane == null) executeNow(request) else lane.withLock { executeNow(request) }
+        if (lane == null || currentCoroutineContext()[SpeechTurn] != null) executeNow(request) else lane.hint { executeNow(request) }
 
-    private suspend fun executeNow(request: Request): HttpTextResponse = withContext(Dispatchers.IO) {
+    private suspend fun executeNow(request: Request): HttpTextResponse = suspendCancellableCoroutine { continuation ->
+        val call = http.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
         try {
-            http.newCall(request).execute().use { response ->
+            call.execute().use { response ->
                 if (response.isRedirect) {
                     throw GigaChatException.Network("Перенаправление отклонено")
                 }
                 val retry = response.header("Retry-After")?.toLongOrNull()
-                HttpTextResponse(response.code, response.body?.string().orEmpty(), retry)
+                continuation.resume(HttpTextResponse(response.code, response.body?.string().orEmpty(), retry))
             }
         } catch (error: SocketTimeoutException) {
-            throw GigaChatException.Timeout("timeout")
+            continuation.resumeWithException(GigaChatException.Timeout("timeout"))
         } catch (error: InterruptedIOException) {
-            throw GigaChatException.Timeout("timeout")
+            continuation.resumeWithException(GigaChatException.Timeout("timeout"))
         } catch (error: IOException) {
-            if (error.message.orEmpty().contains("timeout", ignoreCase = true)) {
-                throw GigaChatException.Timeout("timeout")
+            if (continuation.isCancelled) {
+                continuation.resumeWithException(kotlinx.coroutines.CancellationException("cancelled"))
+            } else if (error.message.orEmpty().contains("timeout", ignoreCase = true)) {
+                continuation.resumeWithException(GigaChatException.Timeout("timeout"))
+            } else {
+                continuation.resumeWithException(GigaChatException.Network("network"))
             }
-            throw GigaChatException.Network("network")
+        } catch (error: Exception) {
+            continuation.resumeWithException(error)
         }
     }
 

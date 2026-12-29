@@ -25,4 +25,7 @@ interface CloudFacade {
     fun engineOrNull(): HintEngine?
     fun describeRequest(context: DialogueContext): String
     val models: List<String>
+
+    /** Runs a hint that may give up its turn to speech recognition. */
+    suspend fun <T> backgroundHint(block: suspend () -> T): T
 }

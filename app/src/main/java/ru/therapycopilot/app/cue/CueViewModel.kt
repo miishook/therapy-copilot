@@ -362,6 +362,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(busy = true, status = "Готовлю подсказку…") }
             try {
                 withTimeout(15_000) {
+                    awaitRecognizedSpeech()
                     val live = HearingRuntime.snapshot()
                     if (live.utterances.isEmpty()) {
                         _state.update {
@@ -545,6 +546,17 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Hints use the text of every line already spoken, so they wait for recognition to catch up. */
+    private suspend fun awaitRecognizedSpeech() {
+        if (!BuildConfig.LAB) return
+        val started = SystemClock.elapsedRealtime()
+        while (HearingRuntime.snapshot().let { it.recording && (it.speaking || it.pendingSpeech > 0) }) {
+            if (SystemClock.elapsedRealtime() - started > 20_000) return
+            _state.update { it.copy(status = "Жду, пока распознается последняя реплика…") }
+            delay(100)
+        }
+    }
+
     private suspend fun computeHint(utterances: List<LiveUtterance>): PipelineResult {
         val context = dialogueContext(utterances)
         val engine = if (_state.value.engine == EngineKind.GIGACHAT) cloud.engineOrNull() ?: rules else rules
@@ -563,7 +575,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         val version = contextVersion
         _state.update { it.copy(precomputeReady = false, status = "Считаю подсказку заранее…") }
         precomputeJob = viewModelScope.launch {
-            val result = computeHint(utterances)
+            val result = cloud.backgroundHint { computeHint(utterances) }
             if (!isActive || version != contextVersion) return@launch
             prepared = PreparedHint(version, last.id, result)
             _state.update {

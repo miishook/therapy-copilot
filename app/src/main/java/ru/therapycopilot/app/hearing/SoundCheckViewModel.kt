@@ -21,6 +21,7 @@ data class SoundCheckState(
     val secondsLeft: Int = 0,
     val hasAudio: Boolean = false,
     val details: String = "",
+    val transcript: String = "",
 )
 
 /** Records 20 seconds the same way live capture does and plays them back. Audio stays in memory. */
@@ -79,6 +80,7 @@ class SoundCheckViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 playAndFinish(current, buffer)
+                if (ru.therapycopilot.app.BuildConfig.LAB && !current.cancelled && !current.discard) recognize(current, buffer)
             } finally {
                 synchronized(lock) { if (audio !== buffer) buffer.clear() }
             }
@@ -151,6 +153,80 @@ class SoundCheckViewModel(application: Application) : AndroidViewModel(applicati
             if (job !== current) return
             job = null
             _state.value = _state.value.copy(phase = SoundCheckPhase.IDLE, status = status, secondsLeft = 0)
+        }
+    }
+
+    /** Lab: after playback, the recording goes through the same recognizer as live speech. */
+    private fun recognize(current: Job, buffer: SoundCheckBuffer) {
+        update(current) { it.copy(phase = SoundCheckPhase.PLAYING, status = "Распознаю запись…", secondsLeft = 0) }
+        val app = getApplication<Application>()
+        val root = ModelStore(app).readyRoot()
+        if (root == null) {
+            finish(current, "Запись проиграна. Модели слуха не готовы, поэтому текст не распознан.")
+            return
+        }
+        val engine = SherpaEngine(root)
+        val history = AudioHistory(buffer.size + 16_000)
+        val cuts = ArrayList<ru.therapycopilot.speech.RecognitionCuts.Cut>()
+        try {
+            val joiner = ru.therapycopilot.speech.ShortJoiner { from, to, _ ->
+                if (!ru.therapycopilot.speech.RecognitionCuts.silent(history.copy(from, to))) {
+                    val padStart = (from - ru.therapycopilot.speech.RecognitionCuts.PAD).coerceAtLeast(0)
+                    val audio = history.copy(padStart, to + ru.therapycopilot.speech.RecognitionCuts.PAD)
+                    cuts += ru.therapycopilot.speech.RecognitionCuts.cut(audio, (from - padStart).toInt(), (to - padStart).toInt())
+                }
+            }
+            var offset = 0
+            while (offset < buffer.size) {
+                val count = minOf(512, buffer.size - offset)
+                val chunk = FloatArray(count) { buffer.samples[offset + it] / 32768f }
+                history.append(chunk)
+                engine.vad.acceptWaveform(chunk)
+                chunk.fill(0f)
+                while (!engine.vad.empty()) {
+                    val segment = engine.vad.front()
+                    engine.vad.pop()
+                    joiner.add(segment.start, segment.samples.size, 0)
+                    segment.samples.fill(0f)
+                }
+                offset += count
+            }
+            engine.vad.flush()
+            while (!engine.vad.empty()) {
+                val segment = engine.vad.front()
+                engine.vad.pop()
+                joiner.add(segment.start, segment.samples.size, 0)
+                segment.samples.fill(0f)
+            }
+            joiner.flush()
+            val cloud = CloudSpeechRuntime.get(app)
+            val lines = ArrayList<String>()
+            var tokens = 0
+            val latch = java.util.concurrent.CountDownLatch(cuts.size)
+            val recognizer = ru.therapycopilot.speech.CloudRecognizer(
+                now = { android.os.SystemClock.elapsedRealtime() },
+                local = engine::transcribe,
+                unsafe = { false },
+                send = { wav -> cloud.transcribe(wav).let { ru.therapycopilot.speech.CloudRecognizer.CloudText(it.first, it.second) } },
+            )
+            cuts.forEach { cut ->
+                recognizer.submit(cut, android.os.SystemClock.elapsedRealtime(), settle = {}) { spoken ->
+                    val note = " (${"%.1f".format(spoken.delayMs / 1000.0)} с" +
+                        (if (spoken.onPhone) ", распознано на телефоне: ${spoken.reason}" else spoken.tokens?.let { ", $it ток." } ?: "") + ")"
+                    synchronized(lines) { lines += spoken.text.ifBlank { "…" } + note }
+                    spoken.tokens?.let { tokens += it }
+                    latch.countDown()
+                }
+            }
+            latch.await()
+            recognizer.finish()
+            val text = synchronized(lines) { lines.joinToString("\n") }
+            update(current) { it.copy(transcript = (text.ifEmpty { "Речи не найдено." }) + "\nТокены: $tokens") }
+            finish(current, "Запись проиграна и распознана.")
+        } finally {
+            cuts.forEach { it.samples.fill(0f) }
+            history.clear()
+            engine.release()
         }
     }
 

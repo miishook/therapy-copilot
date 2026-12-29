@@ -11,6 +11,7 @@ class GigaChatHintEngine(
     private val client: GigaChatClient,
     private val session: CloudSession,
     private val gate: RequestGate,
+    private val onTokens: (Int) -> Unit = {},
 ) : HintEngine {
     override val kind: EngineKind = EngineKind.GIGACHAT
     override val modelId: String
@@ -37,6 +38,7 @@ class GigaChatHintEngine(
             if (response.code !in 200..299) {
                 return EngineOutcome.Failed(userMessage(GigaChatClient.mapError(response)))
             }
+            usageTokens(response.body)?.let(onTokens)
             when (val parsed = HintResponseParser.parseCompletion(response.body)) {
                 ParsedCompletion.Filtered -> EngineOutcome.Filtered("Ответ остановлен фильтром")
                 is ParsedCompletion.Invalid -> EngineOutcome.Rejected(parsed.reason)
@@ -49,10 +51,20 @@ class GigaChatHintEngine(
                     }
                 }
             }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
         } catch (error: GigaChatException) {
             if (!gate.isCurrent(token)) EngineOutcome.Cancelled else EngineOutcome.Failed(userMessage(error))
         } finally {
             gate.finish(token)
         }
     }
+}
+
+internal fun usageTokens(body: String): Int? = try {
+    kotlinx.serialization.json.Json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonObject }["usage"]
+        ?.let { it as kotlinx.serialization.json.JsonObject }?.get("total_tokens")
+        ?.let { (it as kotlinx.serialization.json.JsonPrimitive).content.toIntOrNull() }
+} catch (_: Exception) {
+    null
 }

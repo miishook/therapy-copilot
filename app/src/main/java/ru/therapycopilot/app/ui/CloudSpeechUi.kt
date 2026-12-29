@@ -10,18 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,109 +27,81 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import ru.therapycopilot.app.hearing.CloudSpeechRuntime
 import ru.therapycopilot.app.hearing.ComparisonPhase
 import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.app.hearing.LiveUtterance
 import ru.therapycopilot.app.hearing.MicSource
 import ru.therapycopilot.audio.InputPolicy
-import ru.therapycopilot.speech.CloudSpeechRouter
 import ru.therapycopilot.speech.ComparisonScript
-import ru.therapycopilot.speech.RecognitionMode
+
+fun utteranceNote(line: LiveUtterance): String {
+    if (!line.onPhone && line.tokens == null && line.reason.isEmpty()) return ""
+    val delay = " · ${"%.1f".format(line.latencyMs / 1000.0)} с"
+    val phone = if (line.onPhone) " · распознано на телефоне" + (if (line.reason.isNotEmpty()) ": ${line.reason}" else "") else ""
+    val tokens = line.tokens?.let { " · $it ток." } ?: ""
+    return delay + phone + tokens
+}
 
 @Composable
-private fun CloudBanner() {
+fun CloudBanner() {
     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
         Text(CloudSpeechRuntime.BANNER, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(10.dp))
     }
 }
 
+/** Shows on screens that use sound: banner, model, queue and token use. */
 @Composable
-private fun GigaModelPicker(models: List<String>, selected: String, enabled: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        models.forEach { model ->
-            FilterChip(selected = model == selected, enabled = enabled, onClick = { CloudSpeechRuntime.selectModel(model) }, label = { Text(model) })
+fun RecognitionStatus(hearing: HearingViewModel? = null) {
+    val context = LocalContext.current
+    val cloud = remember { CloudSpeechRuntime.get(context) }
+    if (!cloud.available) return
+    val live = hearing?.state?.collectAsStateWithLifecycle()?.value?.live
+    var hintTokens by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            hintTokens = cloud.hintTokens()
+            delay(1_000)
         }
+    }
+    CloudBanner()
+    Text("Распознаёт ${cloud.recognitionModel()}.", style = MaterialTheme.typography.bodySmall)
+    if (live != null) {
+        if (live.pendingSpeech > 1) Text("Распознавание отстаёт: в очереди ${live.pendingSpeech}", color = MaterialTheme.colorScheme.error)
+        Text(
+            "Токены за запись: распознавание ${live.speechTokens}, подсказки $hintTokens.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
 @Composable
-fun RecognitionPicker() {
+fun RecognitionModelPicker() {
     val context = LocalContext.current
     val cloud = remember { CloudSpeechRuntime.get(context) }
     if (!cloud.available) return
-    val state by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
-    var missing by remember { mutableStateOf("") }
-    Text("Распознавание: ${state.mode.titleRu}", style = MaterialTheme.typography.titleSmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        RecognitionMode.entries.forEach { mode ->
+    var selected by remember { mutableStateOf(cloud.recognitionModel()) }
+    Text("Модель распознавания")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        cloud.recognitionModels.forEach { model ->
             FilterChip(
-                selected = state.mode == mode,
+                selected = model == selected,
                 onClick = {
-                    if (cloud.hasKey(mode)) {
-                        missing = ""
-                        CloudSpeechRuntime.select(mode)
-                    } else {
-                        missing = "Сначала введите ключ ${mode.titleRu} в настройках на стенде."
-                    }
+                    cloud.selectRecognitionModel(model)
+                    selected = model
                 },
-                label = { Text(mode.titleRu) },
+                label = { Text(model) },
             )
         }
     }
-    if (missing.isNotEmpty()) Text(missing)
-    if (state.mode != RecognitionMode.PHONE) {
-        CloudBanner()
-        if (state.mode == RecognitionMode.GIGACHAT) GigaModelPicker(cloud.gigaModels, state.gigaModel, enabled = true)
-        if (state.lagging) Text(CloudSpeechRouter.LAG_NOTE, color = MaterialTheme.colorScheme.error)
-        if (state.note.isNotEmpty()) Text(state.note)
-    }
-}
-
-@Composable
-fun DeepSeekSettings() {
-    val context = LocalContext.current
-    val cloud = remember { CloudSpeechRuntime.get(context) }
-    if (!cloud.available) return
-    var key by remember { mutableStateOf("") }
-    var persist by remember { mutableStateOf(false) }
-    var message by remember {
-        mutableStateOf(if (cloud.hasKey(RecognitionMode.DEEPSEEK)) "Ключ DeepSeek есть." else "Ключа DeepSeek нет.")
-    }
-    Text("Ключ DeepSeek", style = MaterialTheme.typography.headlineSmall)
-    Text("Нужен только для распознавания речи. Подсказки по-прежнему делает GigaChat.")
-    OutlinedTextField(
-        value = key,
-        onValueChange = { key = it },
-        label = { Text("API-ключ DeepSeek") },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    TextButton(onClick = { persist = !persist }) {
-        Text(if (persist) "Сохранить зашифрованным: да" else "Сохранить зашифрованным: нет")
-    }
-    Button(
-        enabled = key.isNotBlank(),
-        onClick = {
-            cloud.saveDeepSeekKey(key, persist)
-            key = ""
-            message = if (persist) "Ключ DeepSeek сохранён на этом телефоне." else "Ключ DeepSeek хранится только до закрытия приложения."
-        },
-    ) { Text("Сохранить ключ DeepSeek") }
-    Text(message)
-    OutlinedButton(onClick = {
-        cloud.forgetDeepSeekKey()
-        message = "Ключ DeepSeek забыт."
-    }) { Text("Забыть ключ DeepSeek") }
 }
 
 @Composable
@@ -139,9 +109,7 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val cloud = remember { CloudSpeechRuntime.get(context) }
     val state by compare.state.collectAsStateWithLifecycle()
-    val choice by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
     val hearingState by hearing.state.collectAsStateWithLifecycle()
     val idle = state.phase == ComparisonPhase.IDLE
 
@@ -176,14 +144,12 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
     }
 
     OutlinedButton(onClick = onBack) { Text("Назад") }
-    Text("Сравнение распознавания", style = MaterialTheme.typography.headlineSmall)
+    Text("Тест качества распознавания", style = MaterialTheme.typography.headlineSmall)
     CloudBanner()
     when (state.phase) {
         ComparisonPhase.IDLE -> {
-            Text("Прочитайте контрольный текст вслух с рабочего расстояния. На это есть одна минута. Одна и та же запись пройдёт через телефон, GigaChat и DeepSeek.")
-            val absent = listOf(RecognitionMode.GIGACHAT, RecognitionMode.DEEPSEEK).filter { !cloud.hasKey(it) }
-            if (absent.isNotEmpty()) Text("Нет ключа: ${absent.joinToString { it.titleRu }}. Этот вариант будет пропущен.")
-            GigaModelPicker(cloud.gigaModels, choice.gigaModel, enabled = true)
+            Text("Прочитайте контрольный текст вслух с рабочего расстояния. На это есть одна минута. Одна и та же запись пройдёт через GigaChat и через телефон.")
+            RecognitionModelPicker()
             Button(
                 enabled = hearingState.modelsReady,
                 onClick = {
@@ -193,7 +159,7 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
                         permission.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
-            ) { Text("Начать сравнение") }
+            ) { Text("Начать тест") }
             if (!hearingState.modelsReady) Text(hearingState.modelMessage)
         }
         ComparisonPhase.RECORDING -> {
@@ -209,18 +175,13 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
     state.runs.forEach { run ->
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val title = when (run.mode) {
-                    RecognitionMode.PHONE -> "На телефоне"
-                    RecognitionMode.GIGACHAT -> choice.gigaModel
-                    RecognitionMode.DEEPSEEK -> "DeepSeek"
-                }
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(run.label, style = MaterialTheme.typography.titleMedium)
                 val rate = run.errorRate
                 if (rate == null) {
                     Text(run.error.orEmpty())
                 } else {
                     Text("Ошибок по словам: ${"%.1f".format(rate * 100)}%")
-                    Text("Время ответа: ${seconds(run.averageMs)} на кусок, ${seconds(run.totalMs)} всего")
+                    Text("Время ответа: ${"%.1f".format(run.averageMs / 1000.0)} с на кусок, ${"%.1f".format(run.totalMs / 1000.0)} с всего")
                     Text(run.text.ifEmpty { "Пустой ответ." }, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -238,5 +199,3 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
         MicPicker(hearing, enabled = !hearingState.live.recording)
     }
 }
-
-private fun seconds(ms: Long): String = "%.1f с".format(ms / 1000.0)

@@ -97,9 +97,9 @@ fun HearingApp(
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
             Button(onClick = onOpenSoundCheck, enabled = !state.live.recording) { Text("Проверка звука") }
             if (ru.therapycopilot.app.BuildConfig.LAB) {
-                Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Сравнение распознавания") }
+                Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Тест качества распознавания") }
             }
-            RecognitionPicker()
+            RecognitionStatus(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
@@ -128,7 +128,7 @@ fun HearingApp(
         HearingScreen.CALIBRATE -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Двое читают текст на рабочем расстоянии от телефона. Между репликами делайте короткую паузу. Сначала выберите микрофон и источник.")
-            RecognitionPicker()
+            RecognitionStatus(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +165,7 @@ fun HearingApp(
         HearingScreen.LISTEN -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Нажмите «Начать» на открытом экране. Потом экран можно погасить: запись останется в уведомлении.")
-            RecognitionPicker()
+            RecognitionStatus(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             if (state.live.recording) {
                 Button(onClick = viewModel::stop) { Text("Остановить") }
@@ -220,7 +220,7 @@ private fun UtteranceList(viewModel: HearingViewModel, utterances: List<ru.thera
     utterances.forEach { line ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
-            Text("${line.role.titleRu}: ${line.text}$score")
+            Text("${line.role.titleRu}: ${line.text}$score${if (ru.therapycopilot.app.BuildConfig.LAB) utteranceNote(line) else ""}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.SPECIALIST) }) { Text("Специалист") }
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.INTERLOCUTOR) }) { Text("Собеседник") }

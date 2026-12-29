@@ -21,7 +21,7 @@ object ComparisonScript {
 }
 
 data class ComparisonRun(
-    val mode: RecognitionMode,
+    val label: String,
     val text: String = "",
     val totalMs: Long = 0,
     val pieces: Int = 0,
@@ -33,7 +33,7 @@ data class ComparisonRun(
 
 object SpeechComparison {
     fun run(
-        mode: RecognitionMode,
+        label: String,
         pieces: List<FloatArray>,
         now: () -> Long,
         cancelled: () -> Boolean,
@@ -51,11 +51,11 @@ object SpeechComparison {
             } catch (cancel: CloudSpeechCancelled) {
                 throw cancel
             } catch (error: Exception) {
-                return ComparisonRun(mode, error = (error as? CloudSpeechException)?.message ?: "Распознавание не удалось.")
+                return ComparisonRun(label, error = (error as? CloudSpeechException)?.message ?: "Распознавание не удалось.")
             }
             total += now() - started
         }
-        return ComparisonRun(mode, texts.filter { it.isNotEmpty() }.joinToString(" "), total, pieces.size)
+        return ComparisonRun(label, texts.filter { it.isNotEmpty() }.joinToString(" "), total, pieces.size)
     }
 
     /**

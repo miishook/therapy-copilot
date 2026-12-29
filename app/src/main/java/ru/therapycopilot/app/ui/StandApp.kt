@@ -91,7 +91,7 @@ private fun HomeScreen(
     OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
     OutlinedButton(onClick = onOpenMeeting) { Text("Ролевая встреча") }
     OutlinedButton(onClick = onOpenSoundCheck) { Text("Проверка звука") }
-    if (state.cloud.available) OutlinedButton(onClick = onOpenComparison) { Text("Сравнение распознавания") }
+    if (state.cloud.available) OutlinedButton(onClick = onOpenComparison) { Text("Тест качества распознавания") }
     OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }
@@ -239,7 +239,7 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
         key = ""
     }) { Text("Сохранить ключ") }
     Text(state.keyPresentMessage)
-    Text("Модель")
+    Text("Модель подсказок")
     state.cloud.let {
         listOf("GigaChat-2-Pro", "GigaChat-2", "GigaChat-2-Max", "GigaChat-3-Ultra").forEach { model ->
             OutlinedButton(onClick = { viewModel.selectModel(model) }) {
@@ -260,7 +260,7 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
         Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
     }
     OutlinedButton(onClick = viewModel::forgetKey) { Text("Забыть ключ") }
-    DeepSeekSettings()
+    RecognitionModelPicker()
     Spacer(Modifier.height(8.dp))
     Text("Проверка подключения не отправляет диалог. Учебную подсказку запросите на стенде.")
 }

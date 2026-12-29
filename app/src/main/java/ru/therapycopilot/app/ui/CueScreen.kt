@@ -72,7 +72,7 @@ fun CueScreen(
     Text("Наушник. Учебная тренировка. Подсказка всегда есть на экране.")
     Text(cue.ttsMessage)
     Text(if (hearing.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста на экране слуха.")
-    RecognitionPicker()
+    RecognitionStatus(hearingViewModel)
     MicPicker(hearingViewModel, enabled = !hearing.live.recording)
     if (hearing.live.recording) {
         Button(onClick = hearingViewModel::stop) { Text("Остановить запись") }
@@ -84,7 +84,7 @@ fun CueScreen(
     Text(hearing.live.status)
     hearing.live.utterances.takeLast(4).forEach { line ->
         val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
-        Text("${line.role.titleRu}: ${line.text}$score")
+        Text("${line.role.titleRu}: ${line.text}$score${utteranceNote(line)}")
     }
 
     Text("Подход")

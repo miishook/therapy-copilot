@@ -119,7 +119,7 @@ fun MeetingScreen(
                 Text(if (meeting.consent) "Согласие всех участников: да" else "Согласие всех участников: нет")
             }
             Text(if (hearing.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста на экране слуха.")
-            RecognitionPicker()
+            RecognitionStatus(hearingViewModel)
             MicPicker(hearingViewModel, enabled = true)
             Button(
                 onClick = {
@@ -149,7 +149,7 @@ fun MeetingScreen(
             val seconds = (meeting.elapsedMs / 1_000) % 60
             Text("Таймер: ${"%02d:%02d".format(minutes, seconds)} из ${meeting.plannedMinutes}:00")
             Text(if (hearing.live.recording) "Микрофон включён." else "Микрофон свободен.")
-            RecognitionPicker()
+            RecognitionStatus(hearingViewModel)
             val input = hearing.selectedInput?.let { InputPolicy.title(it.name, it.type) } ?: "вход не выбран"
             val output = cue.selected?.name ?: "наушник не выбран"
             Text("Вход: $input")
@@ -158,7 +158,7 @@ fun MeetingScreen(
             Text("Подход сейчас: ${if (meeting.autoApproach) "Авто, ${cue.approach.titleRu}" else cue.approach.titleRu}")
             val last = hearing.live.utterances.lastOrNull()
             if (last != null) {
-                Text("Последняя реплика. ${last.role.titleRu}: ${last.text}")
+                Text("Последняя реплика. ${last.role.titleRu}: ${last.text}${utteranceNote(last)}")
             } else {
                 Text("Реплик ещё нет.")
             }
