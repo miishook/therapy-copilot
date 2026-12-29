@@ -16,8 +16,8 @@ android {
         applicationId = "ru.therapycopilot.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.4.2-soundcheck"
+        versionCode = 20
+        versionName = "0.4.3-cloudspeech"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

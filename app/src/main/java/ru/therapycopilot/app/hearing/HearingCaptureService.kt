@@ -17,7 +17,10 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import ru.therapycopilot.audio.AndroidInputTypes
 import ru.therapycopilot.audio.InputPolicy
+import ru.therapycopilot.hint.safety.SafetyDetector
+import ru.therapycopilot.speech.CloudSpeechRouter
 import ru.therapycopilot.speech.HeardRole
+import ru.therapycopilot.speech.RecognitionMode
 import ru.therapycopilot.speech.HeardSegment
 import ru.therapycopilot.speech.RoleClassifier
 import java.util.concurrent.LinkedBlockingQueue
@@ -36,6 +39,9 @@ class HearingCaptureService : Service() {
     private var selectedInputType: Int = AndroidInputTypes.BUILTIN_MIC
     private var selectedInputName: String = ""
     private var lastRouteNote: String = ""
+    private val cloud by lazy { CloudSpeechRuntime.get(this) }
+    private val router = CloudSpeechRouter({ SystemClock.elapsedRealtime() }, SafetyDetector::matches)
+    @Volatile private var queue: LinkedBlockingQueue<PendingSegment>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -74,6 +80,9 @@ class HearingCaptureService : Service() {
             return
         }
         running = true
+        router.safetyLocked = keepContext && HearingRuntime.speechSafetyLocked
+        HearingRuntime.speechSafetyLocked = router.safetyLocked
+        CloudSpeechRuntime.report("")
         if (keepContext) HearingRuntime.resumeLive(mode, source) else HearingRuntime.resetLive(mode, source)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:hearing")
@@ -108,6 +117,7 @@ class HearingCaptureService : Service() {
                 engine?.release()
                 engine = null
                 running = false
+                CloudSpeechRuntime.setLagging(false)
                 if (InputPolicy.wirelessBluetooth(selectedInputType)) {
                     WirelessMicRoute.release(getSystemService(AudioManager::class.java))
                 }
@@ -121,6 +131,7 @@ class HearingCaptureService : Service() {
 
     private fun loop(engine: SherpaEngine, record: AudioRecord, mode: CaptureMode) {
         val pending = LinkedBlockingQueue<PendingSegment>()
+        queue = pending
         val enroll = ArrayList<FloatArray>()
         val enrollAudio = ArrayList<Float>()
         val openSpeech = ArrayList<Float>()
@@ -244,6 +255,7 @@ class HearingCaptureService : Service() {
             speechSamples += samples.size
             val speechEndedAt = SystemClock.elapsedRealtime() - trailingSilenceMs
             pending.put(PendingSegment(samples, speechEndedAt, alreadyEmitted = openEmitted.get()))
+            if (pending.any { !it.checkOpen && !it.end && it.samples !== samples }) CloudSpeechRuntime.setLagging(true)
             segment.samples.fill(0f)
         }
         return speechSamples
@@ -327,7 +339,11 @@ class HearingCaptureService : Service() {
         nextId: Int,
     ): Int {
         val duration = samples.size / 16_000f
-        val text = engine.transcribe(samples)
+        val text = if (mode == CaptureMode.ENROLL || !cloud.available) {
+            engine.transcribe(samples)
+        } else {
+            recognize(engine, samples)
+        }
         val latency = SystemClock.elapsedRealtime() - speechEndedAt
         val embedding = engine.embedding(samples)
         if (mode == CaptureMode.ENROLL) {
@@ -356,6 +372,28 @@ class HearingCaptureService : Service() {
             )
         }
         return nextId + 1
+    }
+
+    private fun recognize(engine: SherpaEngine, samples: FloatArray): String {
+        val chosen = CloudSpeechRuntime.state.value.mode
+        if (chosen == RecognitionMode.PHONE) {
+            val text = engine.transcribe(samples)
+            if (SafetyDetector.matches(text)) {
+                router.safetyLocked = true
+                HearingRuntime.speechSafetyLocked = true
+            }
+            return text
+        }
+        if (cloud.safetyLocked()) router.safetyLocked = true
+        val result = router.recognize(chosen, samples, { engine.transcribe(samples) }) { wav ->
+            CloudSpeechRuntime.transcribeBlocking(cloud, chosen, wav) {
+                !running || CloudSpeechRuntime.state.value.mode != chosen
+            }
+        }
+        HearingRuntime.speechSafetyLocked = router.safetyLocked
+        CloudSpeechRuntime.report(listOf(result.note, cloud.warning()).filter { it.isNotEmpty() }.joinToString(" "))
+        CloudSpeechRuntime.setLagging(CloudSpeechRouter.lagging(queue?.count { !it.checkOpen && !it.end } ?: 0))
+        return result.text
     }
 
     private data class PendingSegment(

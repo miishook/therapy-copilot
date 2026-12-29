@@ -21,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ru.therapycopilot.app.cue.CueViewModel
+import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.hearing.SoundCheckViewModel
 import ru.therapycopilot.app.meeting.MeetingViewModel
+import ru.therapycopilot.app.ui.ComparisonScreen
 import ru.therapycopilot.app.ui.HearingApp
 import ru.therapycopilot.app.ui.MeetingScreen
 import ru.therapycopilot.app.ui.SoundCheckScreen
@@ -37,6 +39,7 @@ class MainActivity : ComponentActivity() {
     private val hearingViewModel: HearingViewModel by viewModels()
     private val cueViewModel: CueViewModel by viewModels()
     private val meetingViewModel: MeetingViewModel by viewModels()
+    private val comparisonViewModel: ComparisonViewModel by viewModels()
     private val soundCheckViewModel: SoundCheckViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +50,7 @@ class MainActivity : ComponentActivity() {
             TherapyTheme {
                 var hearing by remember { mutableStateOf(false) }
                 var meeting by remember { mutableStateOf(false) }
+                var comparison by remember { mutableStateOf(false) }
                 var soundCheck by remember { mutableStateOf(false) }
                 var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
                 LaunchedEffect(screenshotsAllowed) {
@@ -60,7 +64,7 @@ class MainActivity : ComponentActivity() {
                     screenshots.setAllowed(allowed)
                     screenshotsAllowed = allowed
                 }
-                if (soundCheck) {
+                if (soundCheck || comparison) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
@@ -69,7 +73,11 @@ class MainActivity : ComponentActivity() {
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            SoundCheckScreen(soundCheckViewModel, hearingViewModel, onBack = { soundCheck = false })
+                            if (comparison) {
+                                ComparisonScreen(comparisonViewModel, hearingViewModel, onBack = { comparison = false })
+                            } else {
+                                SoundCheckScreen(soundCheckViewModel, hearingViewModel, onBack = { soundCheck = false })
+                            }
                         }
                     }
                 } else if (meeting) {
@@ -105,6 +113,7 @@ class MainActivity : ComponentActivity() {
                                 onScreenshotsAllowed = setScreenshots,
                                 onBackToStand = { hearing = false },
                                 onOpenSoundCheck = { soundCheck = true },
+                                onOpenComparison = { comparison = true },
                                 onOpenMeeting = {
                                     hearing = false
                                     meeting = true
@@ -120,6 +129,7 @@ class MainActivity : ComponentActivity() {
                         onOpenHearing = { hearing = true },
                         onOpenMeeting = { meeting = true },
                         onOpenSoundCheck = { soundCheck = true },
+                        onOpenComparison = { comparison = true },
                     )
                 }
             }

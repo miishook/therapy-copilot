@@ -49,6 +49,7 @@ fun StandApp(
     onOpenHearing: () -> Unit = {},
     onOpenMeeting: () -> Unit = {},
     onOpenSoundCheck: () -> Unit = {},
+    onOpenComparison: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -65,7 +66,7 @@ fun StandApp(
                 Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
             }
             when (state.screen) {
-                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting, onOpenSoundCheck)
+                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting, onOpenSoundCheck, onOpenComparison)
                 StandScreen.DIALOG -> DialogScreen(viewModel, state)
                 StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
                 StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
@@ -84,11 +85,13 @@ private fun HomeScreen(
     onOpenHearing: () -> Unit,
     onOpenMeeting: () -> Unit,
     onOpenSoundCheck: () -> Unit,
+    onOpenComparison: () -> Unit,
 ) {
     Text("Стенд", style = MaterialTheme.typography.headlineSmall)
     OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
     OutlinedButton(onClick = onOpenMeeting) { Text("Ролевая встреча") }
     OutlinedButton(onClick = onOpenSoundCheck) { Text("Проверка звука") }
+    if (state.cloud.available) OutlinedButton(onClick = onOpenComparison) { Text("Сравнение распознавания") }
     OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }
@@ -257,6 +260,7 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
         Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
     }
     OutlinedButton(onClick = viewModel::forgetKey) { Text("Забыть ключ") }
+    DeepSeekSettings()
     Spacer(Modifier.height(8.dp))
     Text("Проверка подключения не отправляет диалог. Учебную подсказку запросите на стенде.")
 }

@@ -52,6 +52,9 @@ object HearingRuntime {
     @Volatile
     var bluetoothMicCapture: Boolean = false
 
+    @Volatile
+    var speechSafetyLocked: Boolean = false
+
     fun snapshot(): HearingLiveState = _state.value
 
     fun update(block: (HearingLiveState) -> HearingLiveState) {

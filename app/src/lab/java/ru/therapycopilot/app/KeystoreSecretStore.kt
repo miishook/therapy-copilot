@@ -11,9 +11,19 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class KeystoreSecretStore(context: Context) : SecretStore {
-    private val prefs = context.getSharedPreferences("gigachat_secret", Context.MODE_PRIVATE)
-    private var memoryKey: String? = null
+class KeystoreSecretStore(
+    context: Context,
+    private val name: String = "gigachat",
+) : SecretStore {
+    private val prefs = context.getSharedPreferences("${name}_secret", Context.MODE_PRIVATE)
+    private val alias = "therapy_${name}_aes"
+
+    // Shared by every screen, so a key kept only in memory also works for recognition.
+    private var memoryKey: String?
+        get() = memory[name]
+        set(value) {
+            if (value == null) memory.remove(name) else memory[name] = value
+        }
 
     override fun readKey(): String? {
         memoryKey?.let { return it }
@@ -34,8 +44,8 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         memoryKey = null
         prefs.edit().remove(BLOB).apply()
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (keyStore.containsAlias(ALIAS)) {
-            keyStore.deleteEntry(ALIAS)
+        if (keyStore.containsAlias(alias)) {
+            keyStore.deleteEntry(alias)
         }
     }
 
@@ -58,11 +68,11 @@ class KeystoreSecretStore(context: Context) : SecretStore {
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getKey(ALIAS, null) as? SecretKey
+        val existing = keyStore.getKey(alias, null) as? SecretKey
         if (existing != null) return existing
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
@@ -73,7 +83,7 @@ class KeystoreSecretStore(context: Context) : SecretStore {
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val ALIAS = "therapy_gigachat_aes"
+        private val memory = java.util.concurrent.ConcurrentHashMap<String, String>()
         private const val BLOB = "blob"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }

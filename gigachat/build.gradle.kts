@@ -9,6 +9,7 @@ kotlin {
 
 dependencies {
     implementation(project(":hint-core"))
+    implementation(project(":speech"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.okhttp)

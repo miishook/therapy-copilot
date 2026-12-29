@@ -19,10 +19,14 @@ class FlavorCloud(context: Context) : CloudFacade {
     private val secrets = KeystoreSecretStore(context)
     private val session = CloudSession()
     private val gate = RequestGate()
-    private val http = GigaChatHttp(GigaChatEndpoints(), 20_000)
+    private val http = GigaChatHttp(GigaChatEndpoints(), 20_000, lane = LabGigaChat.lane)
     private val tokens = GigaChatTokenProvider(http, SystemEpochClock()) { secrets.readKey() }
     private val client = GigaChatClient(http, tokens)
     private val engine = GigaChatHintEngine(client, session, gate)
+
+    init {
+        LabGigaChat.sessions += session
+    }
 
     override val models: List<String> = GigaChatModels.selectable
 
@@ -38,6 +42,7 @@ class FlavorCloud(context: Context) : CloudFacade {
     override fun saveKey(key: String, persistEncrypted: Boolean) {
         secrets.writeKey(key.trim(), persistEncrypted)
         tokens.clear()
+        LabGigaChat.keyChanged()
     }
 
     override fun forgetKey() {
@@ -45,6 +50,7 @@ class FlavorCloud(context: Context) : CloudFacade {
         tokens.clear()
         session.revokeConsent()
         gateInvalidate()
+        LabGigaChat.keyChanged()
     }
 
     override fun grantConsent() {

@@ -41,6 +41,7 @@ fun HearingApp(
     onBackToStand: () -> Unit,
     onOpenMeeting: () -> Unit = {},
     onOpenSoundCheck: () -> Unit = {},
+    onOpenComparison: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -95,6 +96,10 @@ fun HearingApp(
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
             Button(onClick = onOpenSoundCheck, enabled = !state.live.recording) { Text("Проверка звука") }
+            if (ru.therapycopilot.app.BuildConfig.LAB) {
+                Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Сравнение распознавания") }
+            }
+            RecognitionPicker()
             MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
@@ -123,6 +128,7 @@ fun HearingApp(
         HearingScreen.CALIBRATE -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Двое читают текст на рабочем расстоянии от телефона. Между репликами делайте короткую паузу. Сначала выберите микрофон и источник.")
+            RecognitionPicker()
             MicPicker(viewModel, enabled = !state.live.recording)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,6 +165,7 @@ fun HearingApp(
         HearingScreen.LISTEN -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Нажмите «Начать» на открытом экране. Потом экран можно погасить: запись останется в уведомлении.")
+            RecognitionPicker()
             MicPicker(viewModel, enabled = !state.live.recording)
             if (state.live.recording) {
                 Button(onClick = viewModel::stop) { Text("Остановить") }

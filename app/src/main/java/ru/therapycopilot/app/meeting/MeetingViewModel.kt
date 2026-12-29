@@ -194,6 +194,7 @@ class MeetingViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         hearingViewModel?.stop()
+        ru.therapycopilot.app.hearing.CloudSpeechRuntime.select(ru.therapycopilot.speech.RecognitionMode.PHONE)
         HearingRuntime.clearMeeting()
         MeetingTally.reset()
         cueViewModel?.clearMeetingSession()

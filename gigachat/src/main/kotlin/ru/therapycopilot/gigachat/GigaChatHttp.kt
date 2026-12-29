@@ -3,6 +3,9 @@ package ru.therapycopilot.gigachat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,6 +25,7 @@ class GigaChatHttp(
     private val endpoints: GigaChatEndpoints,
     timeoutMillis: Long,
     client: OkHttpClient? = null,
+    private val lane: Mutex? = null,
 ) {
     private val http = client ?: OkHttpClient.Builder()
         .followRedirects(false)
@@ -67,7 +71,35 @@ class GigaChatHttp(
         return execute(request)
     }
 
-    private suspend fun execute(request: Request): HttpTextResponse = withContext(Dispatchers.IO) {
+    suspend fun uploadWav(accessToken: String, wav: ByteArray): HttpTextResponse {
+        requireAllowed(endpoints.filesUrl())
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "speech.wav", wav.toRequestBody(WAV))
+            .addFormDataPart("purpose", "general")
+            .build()
+        return execute(
+            Request.Builder().url(endpoints.filesUrl()).post(body)
+                .header("Authorization", "Bearer $accessToken")
+                .header("Accept", "application/json")
+                .build(),
+        )
+    }
+
+    suspend fun deleteFile(accessToken: String, id: String): HttpTextResponse {
+        val url = endpoints.filesUrl() + "/" + id + "/delete"
+        requireAllowed(url)
+        return execute(
+            Request.Builder().url(url).post(ByteArray(0).toRequestBody(null))
+                .header("Authorization", "Bearer $accessToken")
+                .header("Accept", "application/json")
+                .build(),
+        )
+    }
+
+    private suspend fun execute(request: Request): HttpTextResponse =
+        if (lane == null) executeNow(request) else lane.withLock { executeNow(request) }
+
+    private suspend fun executeNow(request: Request): HttpTextResponse = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).execute().use { response ->
                 if (response.isRedirect) {
@@ -98,6 +130,7 @@ class GigaChatHttp(
     }
 
     companion object {
+        private val WAV = "audio/wav".toMediaType()
         private val FORM = "application/x-www-form-urlencoded".toMediaType()
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }

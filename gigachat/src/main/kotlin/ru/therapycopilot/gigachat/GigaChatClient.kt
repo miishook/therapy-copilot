@@ -39,6 +39,10 @@ class GigaChatClient(
         return response
     }
 
+    suspend fun uploadWav(wav: ByteArray): HttpTextResponse = authorized { http.uploadWav(it, wav) }
+
+    suspend fun deleteFile(id: String): HttpTextResponse = authorized { http.deleteFile(it, id) }
+
     private suspend fun authorized(
         stillCurrent: () -> Boolean = { true },
         call: suspend (String) -> HttpTextResponse,

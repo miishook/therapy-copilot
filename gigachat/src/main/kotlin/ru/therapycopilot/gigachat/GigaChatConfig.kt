@@ -6,6 +6,7 @@ data class GigaChatEndpoints(
     val allowHttpForTests: Boolean = false,
 ) {
     fun modelsUrl(): String = apiBaseUrl.trimEnd('/') + "/v1/models"
+    fun filesUrl(): String = apiBaseUrl.trimEnd('/') + "/v1/files"
     fun chatUrl(): String = apiBaseUrl.trimEnd('/') + "/v1/chat/completions"
 }
 
