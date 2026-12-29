@@ -48,6 +48,7 @@ fun StandApp(
     onScreenshotsAllowed: (Boolean) -> Unit = {},
     onOpenHearing: () -> Unit = {},
     onOpenMeeting: () -> Unit = {},
+    onOpenSoundCheck: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -64,7 +65,7 @@ fun StandApp(
                 Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
             }
             when (state.screen) {
-                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting)
+                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting, onOpenSoundCheck)
                 StandScreen.DIALOG -> DialogScreen(viewModel, state)
                 StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
                 StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
@@ -82,10 +83,12 @@ private fun HomeScreen(
     onScreenshotsAllowed: (Boolean) -> Unit,
     onOpenHearing: () -> Unit,
     onOpenMeeting: () -> Unit,
+    onOpenSoundCheck: () -> Unit,
 ) {
     Text("Стенд", style = MaterialTheme.typography.headlineSmall)
     OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
     OutlinedButton(onClick = onOpenMeeting) { Text("Ролевая встреча") }
+    OutlinedButton(onClick = onOpenSoundCheck) { Text("Проверка звука") }
     OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }

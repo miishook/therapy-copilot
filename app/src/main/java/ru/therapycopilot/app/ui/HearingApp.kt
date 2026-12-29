@@ -40,6 +40,7 @@ fun HearingApp(
     onScreenshotsAllowed: (Boolean) -> Unit,
     onBackToStand: () -> Unit,
     onOpenMeeting: () -> Unit = {},
+    onOpenSoundCheck: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -93,6 +94,7 @@ fun HearingApp(
             }
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
+            Button(onClick = onOpenSoundCheck, enabled = !state.live.recording) { Text("Проверка звука") }
             MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
