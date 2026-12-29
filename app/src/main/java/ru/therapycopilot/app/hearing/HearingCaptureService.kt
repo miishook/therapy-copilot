@@ -345,13 +345,15 @@ class HearingCaptureService : Service() {
         } else {
             RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
         }
-        val utterance = LiveUtterance(nextId, role, text.ifBlank { "…" }, duration, latency, similarity)
+        val shown = text.ifBlank { "…" }
+        val utterance = LiveUtterance(nextId, role, shown, duration, latency, similarity, rawText = shown, rawRole = role)
         ru.therapycopilot.app.meeting.MeetingTally.record(utterance)
+        if (mode != CaptureMode.ENROLL) TranscriptCorrector.onUtterance(utterance)
         HearingRuntime.update { current ->
             val kept = (current.utterances + utterance).takeLast(12)
             current.copy(
                 utterances = kept,
-                segments = current.segments + HeardSegment(role, text, duration, latency, similarity),
+                segments = current.segments + HeardSegment(role, shown, duration, latency, similarity, rawText = shown, rawRole = role, utteranceId = nextId),
                 status = "Идёт запись. Последняя реплика готова за $latency мс.",
             )
         }

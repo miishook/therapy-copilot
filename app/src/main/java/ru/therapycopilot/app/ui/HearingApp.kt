@@ -93,6 +93,7 @@ fun HearingApp(
             }
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
+            CorrectionToggle(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
@@ -149,7 +150,12 @@ fun HearingApp(
             Text(state.live.status)
             if (!state.printReady) Text(state.modelMessage)
             if (!state.live.recording && state.live.segments.isNotEmpty()) {
+                LaunchedEffect(state.live.segments.size, state.correctionEnabled) {
+                    viewModel.correctCalibration()
+                }
                 Text(viewModel.calibrationSummary())
+                CorrectionToggle(viewModel)
+                CorrectionCalibrationReport(state)
                 OutlinedButton(onClick = viewModel::applySuggestedThresholds) { Text("Поставить предложенные пороги") }
             }
             UtteranceList(viewModel, state.live.utterances)
@@ -157,6 +163,7 @@ fun HearingApp(
         HearingScreen.LISTEN -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Нажмите «Начать» на открытом экране. Потом экран можно погасить: запись останется в уведомлении.")
+            CorrectionToggle(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             if (state.live.recording) {
                 Button(onClick = viewModel::stop) { Text("Остановить") }
@@ -176,6 +183,33 @@ fun HearingApp(
             )
         }
     }
+}
+
+@Composable
+fun CorrectionToggle(viewModel: HearingViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    if (!state.correctionAvailable) {
+        Text("Правка текста ИИ доступна только в сборке Lab.")
+        return
+    }
+    OutlinedButton(onClick = { viewModel.setCorrectionEnabled(!state.correctionEnabled) }) {
+        Text(if (state.correctionEnabled) "Правка текста ИИ: да" else "Правка текста ИИ: нет")
+    }
+    Text("Сырой текст появляется сразу. Правка идёт отдельно и не задерживает экран. Нужны ключ и согласие на GigaChat.")
+}
+
+@Composable
+private fun CorrectionCalibrationReport(state: ru.therapycopilot.app.hearing.HearingUiState) {
+    val rawWer = state.rawWordError?.let { "ошибок по словам до правки: ${"%.1f".format(it * 100)}%" }
+    val afterWer = state.correctedWordError?.let { "после правки: ${"%.1f".format(it * 100)}%" }
+    val rawRoles = state.rawRoleAccuracy?.let { "роли до правки: ${"%.1f".format(it * 100)}%" }
+    val afterRoles = state.correctedRoleAccuracy?.let { "после правки: ${"%.1f".format(it * 100)}%" }
+    val latency = state.correctionLatencyMs?.let { "время ответа правки: $it мс" }
+    if (rawWer != null) Text(listOfNotNull(rawWer, afterWer).joinToString(". "))
+    if (rawRoles != null) Text(listOfNotNull(rawRoles, afterRoles).joinToString(". "))
+    if (latency != null) Text(latency)
+    if (state.correctionBusy) Text("Идёт правка калибровки…")
+    if (state.correctionNote.isNotBlank()) Text(state.correctionNote)
 }
 
 @Composable
@@ -212,6 +246,9 @@ private fun UtteranceList(viewModel: HearingViewModel, utterances: List<ru.thera
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
             Text("${line.role.titleRu}: ${line.text}$score")
+            if (line.rawText != line.text || line.rawRole != line.role) {
+                Text("Сырой текст: ${line.rawRole.titleRu}: ${line.rawText}")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.SPECIALIST) }) { Text("Специалист") }
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.INTERLOCUTOR) }) { Text("Собеседник") }

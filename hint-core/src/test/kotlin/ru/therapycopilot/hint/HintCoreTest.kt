@@ -288,6 +288,18 @@ class HintCoreTest {
     }
 
     @Test
+    fun correctionGuardKeepsSmallFixesAndDropsRewrites() {
+        assertTrue(ru.therapycopilot.hint.correct.CorrectionGuard.accept("мне тревожно", "Мне тревожно."))
+        assertTrue(ru.therapycopilot.hint.correct.CorrectionGuard.accept("я отменяю встречи", "я отменяю встречи"))
+        assertFalse(
+            ru.therapycopilot.hint.correct.CorrectionGuard.accept(
+                "я отменяю встречи и мне легче",
+                "человек избегает встреч потому что боится оценки окружающих и потом жалеет",
+            ),
+        )
+    }
+
+    @Test
     fun meetingNumbersCountSpecialistShareAndMoves() {
         val numbers = ru.therapycopilot.hint.meeting.MeetingStats.fromLines(
             listOf(

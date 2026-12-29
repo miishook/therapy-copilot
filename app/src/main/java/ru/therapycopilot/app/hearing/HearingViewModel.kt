@@ -38,20 +38,34 @@ data class HearingUiState(
     val interlocutorMax: Float = 0.35f,
     val calibrationText: String = "",
     val live: HearingLiveState = HearingLiveState(),
+    val correctionAvailable: Boolean = false,
+    val correctionEnabled: Boolean = false,
+    val correctionBusy: Boolean = false,
+    val rawWordError: Double? = null,
+    val correctedWordError: Double? = null,
+    val rawRoleAccuracy: Double? = null,
+    val correctedRoleAccuracy: Double? = null,
+    val correctionLatencyMs: Long? = null,
+    val correctionNote: String = "",
 )
 
 class HearingViewModel(application: Application) : AndroidViewModel(application) {
     private val models = ModelStore(application)
     private val prints = VoicePrintStore(application)
+    private val corrections = CorrectionStore(application)
+    private val cloud = ru.therapycopilot.app.FlavorCloud(application)
     private val _state = MutableStateFlow(HearingUiState())
     val state: StateFlow<HearingUiState> = _state
     private var acceptedEnrollment: FloatArray? = null
 
     init {
         HearingRuntime.voicePrint = prints.current()
+        TranscriptCorrector.attach(application)
         _state.update {
             it.copy(
                 printReady = HearingRuntime.voicePrint != null,
+                correctionAvailable = cloud.status().available,
+                correctionEnabled = corrections.enabled(),
                 calibrationText = CalibrationScript.turns.joinToString("\n\n") { turn ->
                     "${turn.role.titleRu}: ${turn.text}"
                 },
@@ -97,6 +111,62 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     modelsReady = ready,
                     modelMessage = error ?: "Архив принят. Модели слуха готовы.",
+                )
+            }
+        }
+    }
+
+    fun setCorrectionEnabled(enabled: Boolean) {
+        corrections.setEnabled(enabled)
+        TranscriptCorrector.setEnabled(enabled)
+        _state.update { it.copy(correctionEnabled = enabled) }
+    }
+
+    fun correctCalibration() {
+        val live = HearingRuntime.snapshot()
+        if (live.recording || live.segments.isEmpty() || _state.value.correctionBusy) return
+        val raw = CalibrationScore.score(CalibrationScript.turns, live.segments.map { it.copy(text = it.rawText, role = it.rawRole) })
+        _state.update {
+            it.copy(
+                rawWordError = raw.wordErrorRate,
+                rawRoleAccuracy = raw.roleAccuracy,
+                correctionNote = if (!corrections.enabled()) "Правка текста ИИ выключена." else "Исправляю текст калибровки…",
+                correctionBusy = corrections.enabled(),
+            )
+        }
+        if (!corrections.enabled()) return
+        if (!cloud.status().hasKey || !cloud.status().consentGranted) {
+            _state.update {
+                it.copy(
+                    correctionBusy = false,
+                    correctionNote = "Для правки нужны ключ GigaChat и согласие на отправку текста.",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val corrected = TranscriptCorrector.correctSegments(live.segments)
+            HearingRuntime.update { current -> current.copy(segments = corrected) }
+            val after = CalibrationScore.score(CalibrationScript.turns, corrected)
+            val improved = after.wordErrorRate < raw.wordErrorRate - 0.0001 ||
+                (kotlin.math.abs(after.wordErrorRate - raw.wordErrorRate) < 0.0001 &&
+                    (after.roleAccuracy ?: 0.0) > (raw.roleAccuracy ?: 0.0) + 0.0001)
+            if (!improved) {
+                setCorrectionEnabled(false)
+            }
+            val latencies = corrected.mapNotNull { it.correctionMs }.sorted()
+            _state.update {
+                it.copy(
+                    correctionBusy = false,
+                    correctedWordError = after.wordErrorRate,
+                    correctedRoleAccuracy = after.roleAccuracy,
+                    correctionLatencyMs = latencies.getOrNull(latencies.size / 2),
+                    correctionEnabled = corrections.enabled(),
+                    correctionNote = if (improved) {
+                        "Правка улучшила точность и оставлена включённой."
+                    } else {
+                        "Правка не улучшила точность, поэтому по умолчанию выключена."
+                    },
                 )
             }
         }

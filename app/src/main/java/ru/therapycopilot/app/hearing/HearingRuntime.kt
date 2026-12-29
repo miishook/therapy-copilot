@@ -21,6 +21,9 @@ data class LiveUtterance(
     val durationSeconds: Float,
     val latencyMs: Long,
     val similarity: Float?,
+    val rawText: String = text,
+    val rawRole: HeardRole = role,
+    val correctionMs: Long? = null,
 )
 
 data class HearingLiveState(

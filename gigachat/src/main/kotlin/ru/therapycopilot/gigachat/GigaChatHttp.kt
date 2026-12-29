@@ -1,7 +1,10 @@
 package ru.therapycopilot.gigachat
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -68,23 +71,32 @@ class GigaChatHttp(
     }
 
     private suspend fun execute(request: Request): HttpTextResponse = withContext(Dispatchers.IO) {
-        try {
-            http.newCall(request).execute().use { response ->
-                if (response.isRedirect) {
-                    throw GigaChatException.Network("Перенаправление отклонено")
+        suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            try {
+                call.execute().use { response ->
+                    if (response.isRedirect) {
+                        throw GigaChatException.Network("Перенаправление отклонено")
+                    }
+                    val retry = response.header("Retry-After")?.toLongOrNull()
+                    continuation.resume(HttpTextResponse(response.code, response.body?.string().orEmpty(), retry))
                 }
-                val retry = response.header("Retry-After")?.toLongOrNull()
-                HttpTextResponse(response.code, response.body?.string().orEmpty(), retry)
+            } catch (error: SocketTimeoutException) {
+                continuation.resumeWithException(GigaChatException.Timeout("timeout"))
+            } catch (error: InterruptedIOException) {
+                continuation.resumeWithException(GigaChatException.Timeout("timeout"))
+            } catch (error: IOException) {
+                if (continuation.isCancelled) {
+                    continuation.resumeWithException(GigaChatException.Network("cancelled"))
+                } else if (error.message.orEmpty().contains("timeout", ignoreCase = true)) {
+                    continuation.resumeWithException(GigaChatException.Timeout("timeout"))
+                } else {
+                    continuation.resumeWithException(GigaChatException.Network("network"))
+                }
+            } catch (error: Exception) {
+                continuation.resumeWithException(error)
             }
-        } catch (error: SocketTimeoutException) {
-            throw GigaChatException.Timeout("timeout")
-        } catch (error: InterruptedIOException) {
-            throw GigaChatException.Timeout("timeout")
-        } catch (error: IOException) {
-            if (error.message.orEmpty().contains("timeout", ignoreCase = true)) {
-                throw GigaChatException.Timeout("timeout")
-            }
-            throw GigaChatException.Network("network")
         }
     }
 

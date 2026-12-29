@@ -11,6 +11,10 @@ data class HeardSegment(
     val durationSeconds: Float,
     val latencyMs: Long,
     val similarity: Float? = null,
+    val rawText: String = text,
+    val rawRole: HeardRole = role,
+    val correctionMs: Long? = null,
+    val utteranceId: Int = 0,
 )
 
 data class CalibrationResult(

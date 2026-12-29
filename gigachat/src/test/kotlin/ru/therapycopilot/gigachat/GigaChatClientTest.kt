@@ -37,6 +37,17 @@ class GigaChatClientTest {
     }
 
     @Test
+    fun correctionParserReadsTextAndRole() {
+        val body = FakeGigaChatServer.validChat("stop", """{"text":"Мне тревожно.","role":"interlocutor"}""")
+        val parsed = CorrectionRequestFactory.parse(body)
+        assertEquals("Мне тревожно.", parsed?.text)
+        assertEquals("interlocutor", parsed?.role)
+        val request = CorrectionRequestFactory.chatBody("GigaChat-2-Pro", "мне тревожно", "unclear", emptyList())
+        assertTrue(request.contains("мне тревожно"))
+        assertFalse(request.contains("audio"))
+    }
+
+    @Test
     fun defaultModelStaysProAndUltraIsSelectable() {
         assertEquals("GigaChat-2-Pro", GigaChatModels.DEFAULT)
         assertTrue(GigaChatModels.selectable.contains(GigaChatModels.ULTRA))

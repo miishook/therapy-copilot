@@ -26,4 +26,6 @@ class FlavorCloud(@Suppress("UNUSED_PARAMETER") context: Context) : CloudFacade 
     override suspend fun checkConnection(): String = "В этой сборке сети нет."
     override fun engineOrNull(): HintEngine? = null
     override fun describeRequest(context: DialogueContext): String = "Облако в сборке offline недоступно."
+    override suspend fun correctUtterance(raw: String, role: String, previous: List<String>): CorrectionResult =
+        CorrectionResult(raw, role, accepted = false, latencyMs = 0)
 }

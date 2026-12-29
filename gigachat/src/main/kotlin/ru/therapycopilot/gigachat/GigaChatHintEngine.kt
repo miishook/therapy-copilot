@@ -27,7 +27,9 @@ class GigaChatHintEngine(
         val token = gate.begin(context) ?: return EngineOutcome.Failed("Такой запрос уже выполняется")
         return try {
             val body = HintRequestFactory.chatBody(session.selectedModel, context, session.plainJsonMode)
-            val response = client.complete(body) { gate.isCurrent(token) && session.consentGranted }
+            val response = CloudLane.withLane {
+                client.complete(body) { gate.isCurrent(token) && session.consentGranted }
+            }
             if (!gate.isCurrent(token) || !session.consentGranted) {
                 return EngineOutcome.Cancelled
             }

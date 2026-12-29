@@ -92,6 +92,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     private var precomputeJob: Job? = null
     private var prepared: PreparedHint? = null
     private var lastSeenUtteranceId = 0
+    private var lastSeenUtteranceText = ""
     private var meetingId = "cue-${SystemClock.elapsedRealtime()}"
     private var hintsSinceSwitch = 3
     private var hintsRequested = 0
@@ -105,8 +106,9 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             HearingRuntime.state.collect { live ->
                 val last = live.utterances.lastOrNull() ?: return@collect
-                if (last.id != lastSeenUtteranceId) {
+                if (last.id != lastSeenUtteranceId || last.text != lastSeenUtteranceText) {
                     lastSeenUtteranceId = last.id
+                    lastSeenUtteranceText = last.text
                     contextVersion += 1
                     clearPrepared()
                     maybePrecompute(live.utterances)
@@ -345,6 +347,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestCue() {
+        ru.therapycopilot.app.hearing.TranscriptCorrector.cancelForHint()
         if (meetingPaused) {
             _state.update { it.copy(status = "Встреча на паузе. Сначала продолжите встречу.") }
             return
@@ -562,6 +565,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         if (wordCount(last.text) < 4) return
         val version = contextVersion
         _state.update { it.copy(precomputeReady = false, status = "Считаю подсказку заранее…") }
+        ru.therapycopilot.app.hearing.TranscriptCorrector.cancelForHint()
         precomputeJob = viewModelScope.launch {
             val result = computeHint(utterances)
             if (!isActive || version != contextVersion) return@launch

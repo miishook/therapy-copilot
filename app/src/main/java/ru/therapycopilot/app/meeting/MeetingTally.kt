@@ -8,11 +8,13 @@ import ru.therapycopilot.speech.HeardRole
 
 object MeetingTally {
     private val lines = ArrayList<Triple<SpeakerRole, String, Float>>()
+    private val ids = ArrayList<Int>()
     private var lastId = 0
 
     @Synchronized
     fun reset() {
         lines.clear()
+        ids.clear()
         lastId = 0
     }
 
@@ -20,7 +22,16 @@ object MeetingTally {
     fun record(utterance: LiveUtterance) {
         if (utterance.id <= lastId) return
         lastId = utterance.id
+        ids += utterance.id
         lines += Triple(utterance.role.toSpeaker(), utterance.text, utterance.durationSeconds)
+    }
+
+    @Synchronized
+    fun replace(id: Int, role: HeardRole, text: String) {
+        val index = ids.indexOf(id)
+        if (index < 0) return
+        val duration = lines[index].third
+        lines[index] = Triple(role.toSpeaker(), text, duration)
     }
 
     @Synchronized

@@ -119,6 +119,7 @@ fun MeetingScreen(
                 Text(if (meeting.consent) "Согласие всех участников: да" else "Согласие всех участников: нет")
             }
             Text(if (hearing.printReady) "Отпечаток голоса есть." else "Сначала запишите голос специалиста на экране слуха.")
+            CorrectionToggle(hearingViewModel)
             MicPicker(hearingViewModel, enabled = true)
             Button(
                 onClick = {
@@ -157,6 +158,7 @@ fun MeetingScreen(
             val last = hearing.live.utterances.lastOrNull()
             if (last != null) {
                 Text("Последняя реплика. ${last.role.titleRu}: ${last.text}")
+                if (last.rawText != last.text) Text("Сырой текст: ${last.rawText}")
             } else {
                 Text("Реплик ещё нет.")
             }

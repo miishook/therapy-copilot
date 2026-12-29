@@ -24,5 +24,13 @@ interface CloudFacade {
     suspend fun checkConnection(): String
     fun engineOrNull(): HintEngine?
     fun describeRequest(context: DialogueContext): String
+    suspend fun correctUtterance(raw: String, role: String, previous: List<String>): CorrectionResult
     val models: List<String>
 }
+
+data class CorrectionResult(
+    val text: String,
+    val role: String,
+    val accepted: Boolean,
+    val latencyMs: Long,
+)
