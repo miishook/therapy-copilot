@@ -36,7 +36,7 @@ class HintPipeline(
         if (hint.type == HintType.SAFETY || SafetyDetector.localSignal(context)) {
             return PipelineResult.Shown(SafetyDetector.safetyHint(context), safety = true)
         }
-        val repaired = HintRepair.alignBasis(hint, context)
+        val repaired = HintRepair.repair(hint, context)
         val checked = validator.validate(repaired, context)
         if (!checked.accepted) {
             return PipelineResult.Hidden(checked.reasons.joinToString("; "), AttemptKind.ERROR, validation = true)

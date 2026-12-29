@@ -61,9 +61,7 @@ class HintValidator {
         if (phraseWords == 0 || phraseWords > HintLimits.PHRASE_MAX_WORDS) {
             reasons += "Полная фраза должна быть не длиннее 14 слов"
         }
-        if (!hint.phrase.contains("вы", ignoreCase = true) && !hint.phrase.contains("вас", ignoreCase = true) &&
-            !hint.phrase.contains("вам", ignoreCase = true) && !hint.phrase.contains("ваш", ignoreCase = true)
-        ) {
+        if (!HintRepair.hasFormalAddress(hint.phrase)) {
             reasons += "В полной фразе нужно обращение на «вы»"
         }
         if (HintRepair.snapBasis(hint.basis, context.quotableTexts()) == null) {

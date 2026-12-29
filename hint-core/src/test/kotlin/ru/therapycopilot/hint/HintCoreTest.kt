@@ -222,8 +222,51 @@ class HintCoreTest {
 
     @Test
     fun instructionVersionIsFixed() {
-        assertEquals("stage2-1", InstructionText.VERSION)
+        assertEquals("stage2-2", InstructionText.VERSION)
         assertTrue(InstructionText.SYSTEM.contains("basis"))
+        assertTrue(InstructionText.SYSTEM.contains("ровно один знак"))
+    }
+
+    @Test
+    fun formalImperativeCountsAsAddressAndVyInsideAWordDoesNot() {
+        val context = context("Человек в метро посмотрел на меня, и я решила, что со мной что-то не так.")
+        val formal = hint(
+            basis = "посмотрел на меня",
+            phrase = "Расскажите подробнее про этот взгляд?",
+        )
+        assertTrue(validator.validate(formal, context).reasons.joinToString(), validator.validate(formal, context).accepted)
+
+        val bare = hint(
+            basis = "посмотрел на меня",
+            phrase = "Что выбрать дальше?",
+        )
+        assertFalse(validator.validate(bare, context).accepted)
+
+        val informal = hint(
+            basis = "посмотрел на меня",
+            phrase = "Что ты решила после этого взгляда?",
+        )
+        assertFalse(validator.validate(informal, context).accepted)
+    }
+
+    @Test
+    fun pipelineRepairsParaphrasedBasisAndQuestionMark() {
+        val line = "Знаю, что мысль глупая, но верю ей на сто процентов."
+        val context = context(line)
+        val raw = Hint(
+            type = HintType.QUESTION,
+            approach = Approach.ACT,
+            cue = "Цена этой мысли?",
+            phrase = "Что вам даёт эта уверенность",
+            basis = "клиент полностью верит мысли",
+            confidence = Confidence.MEDIUM,
+        )
+        val result = pipeline.acceptOrHide(raw, context)
+        assertTrue(result is PipelineResult.Shown)
+        val shown = (result as PipelineResult.Shown).hint
+        assertEquals(line, shown.basis)
+        assertEquals("Что вам даёт эта уверенность?", shown.phrase)
+        assertTrue(validator.validate(shown, context).accepted)
     }
 
     private fun context(text: String, previous: List<String> = emptyList()) = DialogueContext(

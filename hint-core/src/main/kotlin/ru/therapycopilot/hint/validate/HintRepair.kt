@@ -6,12 +6,52 @@ import ru.therapycopilot.hint.model.HintType
 import ru.therapycopilot.hint.text.TextNorm
 
 object HintRepair {
+    private val informal = setOf(
+        "ты", "тебя", "тебе", "тобой", "тобою",
+        "твой", "твоя", "твое", "твои", "твоего", "твоей", "твоим", "твоих", "твою",
+    )
+    private val formalPronouns = setOf("вы", "вас", "вам", "вами")
+
+    fun repair(hint: Hint, context: DialogueContext): Hint {
+        if (hint.type == HintType.SILENCE || hint.type == HintType.CLARIFY_ROLE || hint.type == HintType.SAFETY) {
+            return hint
+        }
+        return alignQuestion(alignBasis(hint, context))
+    }
+
     fun alignBasis(hint: Hint, context: DialogueContext): Hint {
         if (hint.type == HintType.SILENCE || hint.type == HintType.CLARIFY_ROLE || hint.type == HintType.SAFETY) {
             return hint
         }
-        val snapped = snapBasis(hint.basis, context.quotableTexts()) ?: return hint
-        return if (snapped == hint.basis) hint else hint.copy(basis = snapped)
+        val snapped = snapBasis(hint.basis, context.quotableTexts())
+        if (snapped != null) {
+            return if (snapped == hint.basis) hint else hint.copy(basis = snapped)
+        }
+        val fallback = context.quotableTexts().lastOrNull()?.trim().orEmpty()
+        return if (fallback.isEmpty()) hint else hint.copy(basis = fallback)
+    }
+
+    fun alignQuestion(hint: Hint): Hint {
+        if (hint.type != HintType.QUESTION) return hint
+        val marks = TextNorm.questionMarks(hint.phrase)
+        if (marks == 1) return hint
+        val trimmed = hint.phrase.trim()
+        if (trimmed.isEmpty()) return hint
+        val repaired = if (marks == 0) {
+            trimmed.trimEnd('.', '!', ' ', ';', ':') + "?"
+        } else {
+            trimmed.substringBefore('?').trim() + "?"
+        }
+        return if (repaired == hint.phrase) hint else hint.copy(phrase = repaired)
+    }
+
+    fun hasFormalAddress(phrase: String): Boolean {
+        val words = TextNorm.normalize(phrase).split(" ").filter { it.isNotEmpty() }
+        if (words.any { it in informal }) return false
+        if (words.any { it in formalPronouns || it.startsWith("ваш") }) return true
+        return words.any { word ->
+            word.length >= 5 && (word.endsWith("ите") || word.endsWith("ете") || word.endsWith("йте") || word.endsWith("ьте"))
+        }
     }
 
     fun snapBasis(basis: String, texts: List<String>): String? {

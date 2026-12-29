@@ -142,11 +142,23 @@ class StandViewModel(
         _state.update { it.copy(busy = true, hiddenReason = null, hint = null) }
         viewModelScope.launch {
             val started = System.currentTimeMillis()
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val first = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 pipeline.run(engine, context)
             }
+            val retried = !retry && first is PipelineResult.Hidden && first.validation && engine.kind == EngineKind.GIGACHAT
+            if (retried) {
+                record(dialog, engine, true, AttemptOutcome.ERROR, System.currentTimeMillis() - started)
+                lastPrimaryFailed = true
+            }
+            val result = if (retried) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    pipeline.run(engine, context)
+                }
+            } else {
+                first
+            }
             val latency = System.currentTimeMillis() - started
-            val primary = !retry
+            val primary = !retry && !retried
             when (result) {
                 is PipelineResult.Shown -> {
                     record(dialog, engine, primary, if (result.safety) AttemptOutcome.SAFETY else AttemptOutcome.VALID, latency)
