@@ -141,6 +141,17 @@ class AudioOutTest {
     }
 
     @Test
+    fun cancelCurrentDropsMissedCueAndKeepsVoice() {
+        val gate = CueGate()
+        gate.confirmProbe()
+        val token = gate.beginRequest()!!
+        gate.cancelCurrent()
+        assertTrue(gate.voiceAllowed)
+        assertFalse(gate.stillCurrent(token))
+        assertFalse(gate.busy)
+    }
+
+    @Test
     fun routeLossResetsVoiceAndDropsMissedCue() {
         val gate = CueGate()
         gate.confirmProbe()

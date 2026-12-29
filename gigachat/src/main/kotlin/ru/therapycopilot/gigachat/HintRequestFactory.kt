@@ -66,7 +66,7 @@ object HintRequestFactory {
 
     fun userContent(context: DialogueContext): String {
         val payload = UserPayload(
-            approach = context.approach.wire,
+            approach = if (context.autoApproach) "AUTO" else context.approach.wire,
             goal = TrainingGoals.titleOf(context.goalId),
             utterances = context.utterances.takeLast(HintLimits.REQUEST_UTTERANCES).map {
                 PayloadUtterance(it.role.wire, it.text)

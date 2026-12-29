@@ -77,7 +77,7 @@ class HintValidator {
         if (hint.type == HintType.QUESTION && TextNorm.questionMarks(hint.phrase) != 1) {
             reasons += "В вопросе должен быть ровно один вопросительный знак"
         }
-        if (hint.approach != context.approach) {
+        if (!context.autoApproach && hint.approach != context.approach) {
             reasons += "Подход подсказки должен совпадать с выбранным подходом"
         }
         return if (reasons.isEmpty()) ValidationResult.ok() else ValidationResult(false, reasons)

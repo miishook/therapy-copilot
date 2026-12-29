@@ -36,6 +36,7 @@ import ru.therapycopilot.hint.model.Hint
 import ru.therapycopilot.hint.model.HintLimits
 import ru.therapycopilot.hint.model.HintType
 import ru.therapycopilot.hint.model.SpeakerRole
+import ru.therapycopilot.hint.meeting.MeetingStats
 import ru.therapycopilot.hint.model.TrainingGoals
 import ru.therapycopilot.hint.pipeline.HintPipeline
 import ru.therapycopilot.hint.pipeline.PipelineResult
@@ -51,6 +52,7 @@ data class CueUiState(
     val probeMessage: String = "Голос выключен. Выберите наушник и прослушайте проверку.",
     val speed: Float = 1.0f,
     val approach: Approach = Approach.ACT,
+    val autoApproach: Boolean = false,
     val goalId: String = TrainingGoals.all.first().id,
     val engine: EngineKind = EngineKind.RULES,
     val cloud: CloudStatus = CloudStatus(false, false, false, "", false, false),
@@ -91,6 +93,10 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     private var prepared: PreparedHint? = null
     private var lastSeenUtteranceId = 0
     private var meetingId = "cue-${SystemClock.elapsedRealtime()}"
+    private var hintsSinceSwitch = 3
+    private var hintsRequested = 0
+    @Volatile
+    private var meetingPaused = false
 
     private val _state = MutableStateFlow(CueUiState(cloud = cloud.status()))
     val state: StateFlow<CueUiState> = _state
@@ -245,8 +251,55 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setApproach(approach: Approach) {
         clearPrepared()
-        _state.update { it.copy(approach = approach) }
+        hintsSinceSwitch = 3
+        _state.update { it.copy(approach = approach, autoApproach = false) }
         maybePrecompute(HearingRuntime.snapshot().utterances)
+    }
+
+    fun setAutoApproach() {
+        clearPrepared()
+        hintsSinceSwitch = 3
+        _state.update { it.copy(autoApproach = true) }
+        maybePrecompute(HearingRuntime.snapshot().utterances)
+    }
+
+    fun hintsRequested(): Int = hintsRequested
+
+    fun pauseCues() {
+        meetingPaused = true
+        cueJob?.cancel()
+        clearPrepared()
+        output?.stopAndClear()
+        gate.cancelCurrent()
+        _state.update { it.copy(busy = false, status = "Встреча на паузе. Звук остановлен, запрос отменён.") }
+    }
+
+    fun resumeCues() {
+        meetingPaused = false
+        _state.update { it.copy(status = "Встреча продолжается. Подсказку можно запросить снова.") }
+    }
+
+    fun clearMeetingSession() {
+        pauseCues()
+        meetingPaused = false
+        previousCues.clear()
+        previousPhrases.clear()
+        contextVersion += 1
+        meetingId = "meeting-${SystemClock.elapsedRealtime()}"
+        hintsRequested = 0
+        hintsSinceSwitch = 3
+        lastSeenUtteranceId = 0
+        _state.update {
+            it.copy(
+                screenPhrase = "",
+                screenCue = "",
+                autoApproach = false,
+                approach = Approach.ACT,
+                goalId = TrainingGoals.all.first().id,
+                status = "Подсказка ещё не запрашивалась.",
+                busy = false,
+            )
+        }
     }
 
     fun setGoal(goalId: String) {
@@ -292,6 +345,11 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestCue() {
+        if (meetingPaused) {
+            _state.update { it.copy(status = "Встреча на паузе. Сначала продолжите встречу.") }
+            return
+        }
+        hintsRequested += 1
         _state.update { it.copy(status = "Нажата «Подсказка». Готовлю ответ…") }
         val token = gate.beginRequest()
         if (token == null) {
@@ -333,7 +391,10 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }
-                        is PipelineResult.Shown -> showAndMaybeSpeak(result.hint, token, pressedAt, usedReady)
+                        is PipelineResult.Shown -> {
+                            val shown = holdAutoApproach(result.hint)
+                            showAndMaybeSpeak(shown, token, pressedAt, usedReady)
+                        }
                     }
                 }
             } catch (error: TimeoutCancellationException) {
@@ -529,10 +590,25 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             contextVersion = contextVersion,
             approach = _state.value.approach,
             goalId = _state.value.goalId,
+            autoApproach = _state.value.autoApproach,
             utterances = mapped,
             previousCues = previousCues.takeLast(HintLimits.REQUEST_PREVIOUS_CUES),
             previousPhrases = previousPhrases.takeLast(HintLimits.REQUEST_PREVIOUS_CUES),
         )
+    }
+
+    private fun holdAutoApproach(hint: Hint): Hint {
+        if (!_state.value.autoApproach) return hint
+        val held = MeetingStats.holdApproach(
+            auto = true,
+            current = _state.value.approach.wire,
+            proposed = hint.approach.wire,
+            hintsSinceSwitch = hintsSinceSwitch,
+        )
+        hintsSinceSwitch = held.second
+        val approach = Approach.fromWire(held.first) ?: _state.value.approach
+        _state.update { it.copy(approach = approach) }
+        return if (hint.approach == approach) hint else hint.copy(approach = approach)
     }
 
     private fun rememberHint(hint: Hint) {

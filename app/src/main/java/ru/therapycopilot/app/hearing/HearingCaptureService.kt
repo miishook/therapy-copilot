@@ -56,7 +56,7 @@ class HearingCaptureService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
         )
         if (!running) {
-            startCapture(mode, source)
+            startCapture(mode, source, intent?.getBooleanExtra(EXTRA_KEEP_CONTEXT, false) == true)
         }
         return START_NOT_STICKY
     }
@@ -66,7 +66,7 @@ class HearingCaptureService : Service() {
         super.onDestroy()
     }
 
-    private fun startCapture(mode: CaptureMode, source: MicSource) {
+    private fun startCapture(mode: CaptureMode, source: MicSource, keepContext: Boolean) {
         val root = ModelStore(this).readyRoot()
         if (root == null) {
             HearingRuntime.update { it.copy(recording = false, error = "Модели слуха не готовы.", status = "Запись не начата.") }
@@ -74,7 +74,7 @@ class HearingCaptureService : Service() {
             return
         }
         running = true
-        HearingRuntime.resetLive(mode, source)
+        if (keepContext) HearingRuntime.resumeLive(mode, source) else HearingRuntime.resetLive(mode, source)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:hearing")
             .also { it.acquire(50 * 60 * 1000L) }
@@ -260,7 +260,7 @@ class HearingCaptureService : Service() {
         checkQueued: AtomicBoolean,
         stopped: () -> Boolean,
     ) {
-        var nextId = 1
+        var nextId = (HearingRuntime.snapshot().utterances.maxOfOrNull { it.id } ?: 0) + 1
         while (true) {
             val item = pending.poll(200, TimeUnit.MILLISECONDS)
             if (item == null) {
@@ -346,6 +346,7 @@ class HearingCaptureService : Service() {
             RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
         }
         val utterance = LiveUtterance(nextId, role, text.ifBlank { "…" }, duration, latency, similarity)
+        ru.therapycopilot.app.meeting.MeetingTally.record(utterance)
         HearingRuntime.update { current ->
             val kept = (current.utterances + utterance).takeLast(12)
             current.copy(
@@ -484,6 +485,7 @@ class HearingCaptureService : Service() {
         const val EXTRA_INPUT_ID = "input_id"
         const val EXTRA_INPUT_TYPE = "input_type"
         const val EXTRA_INPUT_NAME = "input_name"
+        const val EXTRA_KEEP_CONTEXT = "keep_context"
         private const val CHANNEL_ID = "hearing"
         private const val NOTIFICATION_ID = 17
         private const val SILENCE_MS = 220

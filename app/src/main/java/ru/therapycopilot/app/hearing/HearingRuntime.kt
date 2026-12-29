@@ -66,4 +66,30 @@ object HearingRuntime {
             status = "Идёт запись. Можно погасить экран.",
         )
     }
+
+    fun resumeLive(mode: CaptureMode, source: MicSource) {
+        _state.update {
+            it.copy(
+                recording = true,
+                mode = mode,
+                source = source,
+                speaking = false,
+                error = null,
+                status = "Идёт запись. Можно погасить экран.",
+            )
+        }
+    }
+
+    fun clearMeeting() {
+        _state.update {
+            it.copy(
+                recording = false,
+                speaking = false,
+                utterances = emptyList(),
+                segments = emptyList(),
+                status = "Запись не идёт.",
+                error = null,
+            )
+        }
+    }
 }

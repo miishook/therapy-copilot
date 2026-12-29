@@ -29,4 +29,9 @@ class CueGate {
     fun finish(token: Int) {
         if (token == generation) busy = false
     }
+
+    fun cancelCurrent() {
+        generation += 1
+        busy = false
+    }
 }

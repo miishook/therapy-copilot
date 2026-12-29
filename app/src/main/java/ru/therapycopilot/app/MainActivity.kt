@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
+import ru.therapycopilot.app.meeting.MeetingViewModel
 import ru.therapycopilot.app.ui.HearingApp
+import ru.therapycopilot.app.ui.MeetingScreen
 import ru.therapycopilot.app.ui.StandApp
 import ru.therapycopilot.app.ui.TherapyTheme
 
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
     }
     private val hearingViewModel: HearingViewModel by viewModels()
     private val cueViewModel: CueViewModel by viewModels()
+    private val meetingViewModel: MeetingViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             TherapyTheme {
                 var hearing by remember { mutableStateOf(false) }
+                var meeting by remember { mutableStateOf(false) }
                 var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
                 LaunchedEffect(screenshotsAllowed) {
                     if (screenshotsAllowed) {
@@ -52,7 +56,24 @@ class MainActivity : ComponentActivity() {
                     screenshots.setAllowed(allowed)
                     screenshotsAllowed = allowed
                 }
-                if (hearing) {
+                if (meeting) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            MeetingScreen(
+                                meetingViewModel = meetingViewModel,
+                                hearingViewModel = hearingViewModel,
+                                cueViewModel = cueViewModel,
+                                onBack = { meeting = false },
+                            )
+                        }
+                    }
+                } else if (hearing) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
@@ -67,6 +88,10 @@ class MainActivity : ComponentActivity() {
                                 screenshotsAllowed = screenshotsAllowed,
                                 onScreenshotsAllowed = setScreenshots,
                                 onBackToStand = { hearing = false },
+                                onOpenMeeting = {
+                                    hearing = false
+                                    meeting = true
+                                },
                             )
                         }
                     }
@@ -76,6 +101,7 @@ class MainActivity : ComponentActivity() {
                         screenshotsAllowed = screenshotsAllowed,
                         onScreenshotsAllowed = setScreenshots,
                         onOpenHearing = { hearing = true },
+                        onOpenMeeting = { meeting = true },
                     )
                 }
             }

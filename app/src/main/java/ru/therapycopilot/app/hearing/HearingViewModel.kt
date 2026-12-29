@@ -164,7 +164,7 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(specialistMin = safeSpecialist, interlocutorMax = safeInterlocutor) }
     }
 
-    fun start(mode: CaptureMode) {
+    fun start(mode: CaptureMode, keepContext: Boolean = false) {
         if (!_state.value.modelsReady) {
             _state.update { it.copy(modelMessage = "Сначала дождитесь моделей или импортируйте архив.") }
             return
@@ -193,6 +193,7 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
             .putExtra(HearingCaptureService.EXTRA_INPUT_ID, selected.id)
             .putExtra(HearingCaptureService.EXTRA_INPUT_TYPE, selected.type)
             .putExtra(HearingCaptureService.EXTRA_INPUT_NAME, selected.name)
+            .putExtra(HearingCaptureService.EXTRA_KEEP_CONTEXT, keepContext)
         ContextCompat.startForegroundService(context, intent)
     }
 

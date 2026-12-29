@@ -222,7 +222,7 @@ class HintCoreTest {
 
     @Test
     fun instructionVersionIsFixed() {
-        assertEquals("stage2-2", InstructionText.VERSION)
+        assertEquals("stage3-1", InstructionText.VERSION)
         assertTrue(InstructionText.SYSTEM.contains("basis"))
         assertTrue(InstructionText.SYSTEM.contains("ровно один знак"))
     }
@@ -267,6 +267,40 @@ class HintCoreTest {
         assertEquals(line, shown.basis)
         assertEquals("Что вам даёт эта уверенность?", shown.phrase)
         assertTrue(validator.validate(shown, context).accepted)
+    }
+
+    @Test
+    fun autoApproachAcceptsModelChoiceAndHoldsEarlySwitch() {
+        val context = context("Знаю, что мысль глупая, но верю ей на сто процентов.").copy(autoApproach = true)
+        val hint = Hint(
+            type = HintType.QUESTION,
+            approach = Approach.CBT,
+            cue = "Какая мысль?",
+            phrase = "Какая мысль мелькнула, когда вы это заметили?",
+            basis = "верю ей на сто процентов",
+            confidence = Confidence.MEDIUM,
+        )
+        assertTrue(validator.validate(hint, context).reasons.joinToString(), validator.validate(hint, context).accepted)
+        val held = ru.therapycopilot.hint.meeting.MeetingStats.holdApproach(true, "ACT", "CBT", 1)
+        assertEquals("ACT", held.first)
+        val switched = ru.therapycopilot.hint.meeting.MeetingStats.holdApproach(true, "ACT", "CBT", 3)
+        assertEquals("CBT", switched.first)
+    }
+
+    @Test
+    fun meetingNumbersCountSpecialistShareAndMoves() {
+        val numbers = ru.therapycopilot.hint.meeting.MeetingStats.fromLines(
+            listOf(
+                Triple(SpeakerRole.SPECIALIST, "Что вы заметили?", 4f),
+                Triple(SpeakerRole.INTERLOCUTOR, "Мне тревожно.", 6f),
+                Triple(SpeakerRole.SPECIALIST, "Вам сейчас тревожно.", 2f),
+            ),
+            hintsRequested = 3,
+        )
+        assertEquals(50, numbers.specialistSharePercent)
+        assertEquals(1, numbers.specialistQuestions)
+        assertEquals(1, numbers.specialistReflections)
+        assertEquals(3, numbers.hintsRequested)
     }
 
     private fun context(text: String, previous: List<String> = emptyList()) = DialogueContext(

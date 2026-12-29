@@ -47,6 +47,7 @@ fun StandApp(
     screenshotsAllowed: Boolean = false,
     onScreenshotsAllowed: (Boolean) -> Unit = {},
     onOpenHearing: () -> Unit = {},
+    onOpenMeeting: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -63,7 +64,7 @@ fun StandApp(
                 Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
             }
             when (state.screen) {
-                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing)
+                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting)
                 StandScreen.DIALOG -> DialogScreen(viewModel, state)
                 StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
                 StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
@@ -80,9 +81,11 @@ private fun HomeScreen(
     screenshotsAllowed: Boolean,
     onScreenshotsAllowed: (Boolean) -> Unit,
     onOpenHearing: () -> Unit,
+    onOpenMeeting: () -> Unit,
 ) {
     Text("Стенд", style = MaterialTheme.typography.headlineSmall)
     OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
+    OutlinedButton(onClick = onOpenMeeting) { Text("Ролевая встреча") }
     OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }
@@ -98,7 +101,7 @@ private fun HomeScreen(
         }
     }
     OutlinedButton(onClick = viewModel::showGeneral) { Text("Общие случаи") }
-    Text("Режим «Авто» закрыт, пока каждый подход не пройдёт ворота этапа 0.")
+    Text("Режим «Авто» доступен на экране ролевой встречи. На стенде подход выбирается вручную.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { viewModel.chooseEngine(EngineKind.RULES) }) { Text("Базовые правила") }
         if (state.cloud.available) {

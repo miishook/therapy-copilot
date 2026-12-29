@@ -39,6 +39,7 @@ fun HearingApp(
     screenshotsAllowed: Boolean,
     onScreenshotsAllowed: (Boolean) -> Unit,
     onBackToStand: () -> Unit,
+    onOpenMeeting: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -98,6 +99,7 @@ fun HearingApp(
             Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady) { Text("Калибровка") }
             Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady && state.printReady) { Text("Слушать разговор") }
             Button(onClick = { viewModel.open(HearingScreen.CUE) }, enabled = state.modelsReady && state.printReady) { Text("Наушник") }
+            Button(onClick = onOpenMeeting, enabled = state.modelsReady && state.printReady) { Text("Ролевая встреча") }
         }
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
