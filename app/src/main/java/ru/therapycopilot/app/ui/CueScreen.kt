@@ -120,6 +120,7 @@ fun CueScreen(
         }
         if (cue.precompute) {
             Text("Текст уходит в GigaChat до нажатия, после реплики собеседника от 4 слов.")
+            Text(if (cue.precomputeReady) "Подсказка готова. Можно нажимать." else "Дождитесь строки «Подсказка готова», затем нажимайте.")
         } else {
             Text("Предварительный расчёт по умолчанию выключен.")
         }
@@ -177,10 +178,16 @@ fun CueScreen(
         Text("Короткая метка: ${cue.screenCue}")
     }
     val last = cue.lastLatencyMs?.let { "последняя задержка $it мс" } ?: "задержка ещё не измерена"
-    val median = cue.medianLatencyMs?.let { "медиана $it мс по ${cue.latencyCount} меткам" } ?: "медианы ещё нет"
     val mode = if (cue.usedPrecompute) "с предварительным расчётом" else "без предварительного расчёта"
-    Text("$last. $median. $mode.")
-    if (cue.medianLatencyMs == null) {
+    Text("$last, $mode.")
+    Text(medianLine("без предварительного расчёта", cue.medianPlainMs, cue.countPlain, 3_000))
+    Text(medianLine("с предварительным расчётом", cue.medianReadyMs, cue.countReady, 1_500))
+    if (cue.medianPlainMs == null && cue.medianReadyMs == null) {
         Text("Медиана считается только после метки, которая прозвучала в наушнике.")
     }
+}
+
+private fun medianLine(mode: String, medianMs: Long?, count: Int, limitMs: Int): String {
+    if (medianMs == null) return "Медиана $mode: ещё нет. Порог $limitMs мс."
+    return "Медиана $mode: $medianMs мс по $count меткам. Порог $limitMs мс."
 }

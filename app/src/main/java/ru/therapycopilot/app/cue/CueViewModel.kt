@@ -63,7 +63,12 @@ data class CueUiState(
     val lastLatencyMs: Long? = null,
     val medianLatencyMs: Long? = null,
     val latencyCount: Int = 0,
+    val medianPlainMs: Long? = null,
+    val countPlain: Int = 0,
+    val medianReadyMs: Long? = null,
+    val countReady: Int = 0,
     val usedPrecompute: Boolean = false,
+    val precomputeReady: Boolean = false,
     val busy: Boolean = false,
 )
 
@@ -73,7 +78,8 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     private val rules = RuleBaselineEngine()
     private val pipeline = HintPipeline()
     private val gate = CueGate()
-    private val latency = LatencyStats()
+    private val latencyPlain = LatencyStats()
+    private val latencyReady = LatencyStats()
     private val previousCues = ArrayList<String>()
     private val previousPhrases = ArrayList<String>()
     private var contextVersion = 1
@@ -96,8 +102,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                 if (last.id != lastSeenUtteranceId) {
                     lastSeenUtteranceId = last.id
                     contextVersion += 1
-                    prepared = null
-                    precomputeJob?.cancel()
+                    clearPrepared()
                     maybePrecompute(live.utterances)
                 }
             }
@@ -239,13 +244,15 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setApproach(approach: Approach) {
-        prepared = null
+        clearPrepared()
         _state.update { it.copy(approach = approach) }
+        maybePrecompute(HearingRuntime.snapshot().utterances)
     }
 
     fun setGoal(goalId: String) {
-        prepared = null
+        clearPrepared()
         _state.update { it.copy(goalId = goalId) }
+        maybePrecompute(HearingRuntime.snapshot().utterances)
     }
 
     fun requestCloud() {
@@ -261,7 +268,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
 
     fun declineConsent() {
         cloud.revokeConsent()
-        prepared = null
+        clearPrepared()
         _state.update {
             it.copy(showConsent = false, engine = EngineKind.RULES, cloud = cloud.status(), precompute = false)
         }
@@ -269,7 +276,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useRules() {
         cloud.revokeConsent()
-        prepared = null
+        clearPrepared()
         _state.update { it.copy(engine = EngineKind.RULES, cloud = cloud.status(), precompute = false, showConsent = false) }
     }
 
@@ -279,7 +286,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(status = "Предварительный расчёт доступен только после согласия на GigaChat.") }
             return
         }
-        prepared = null
+        clearPrepared()
         _state.update { it.copy(precompute = enabled) }
         if (enabled) maybePrecompute(HearingRuntime.snapshot().utterances)
     }
@@ -313,7 +320,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         computeHint(live.utterances)
                     }
-                    prepared = null
+                    clearPrepared()
                     if (!gate.stillCurrent(token)) return@withTimeout
                     when (result) {
                         is PipelineResult.Hidden -> {
@@ -437,13 +444,19 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         when (outcome.outcome) {
             PlayOutcome.PLAYED -> {
                 val latencyMs = (soundAt ?: SystemClock.elapsedRealtime()) - pressedAt
-                latency.add(latencyMs)
+                val stats = if (usedReady) latencyReady else latencyPlain
+                stats.add(latencyMs)
                 _state.update {
                     it.copy(
                         status = "Метка прозвучала в наушнике.",
                         lastLatencyMs = latencyMs,
-                        medianLatencyMs = latency.median(),
-                        latencyCount = latency.count(),
+                        medianLatencyMs = stats.median(),
+                        latencyCount = stats.count(),
+                        medianPlainMs = latencyPlain.median(),
+                        countPlain = latencyPlain.count(),
+                        medianReadyMs = latencyReady.median(),
+                        countReady = latencyReady.count(),
+                        usedPrecompute = usedReady,
                     )
                 }
             }
@@ -487,11 +500,24 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         if (last.role != HeardRole.INTERLOCUTOR && last.role != HeardRole.UNCLEAR) return
         if (wordCount(last.text) < 4) return
         val version = contextVersion
+        _state.update { it.copy(precomputeReady = false, status = "Считаю подсказку заранее…") }
         precomputeJob = viewModelScope.launch {
             val result = computeHint(utterances)
             if (!isActive || version != contextVersion) return@launch
             prepared = PreparedHint(version, last.id, result)
+            _state.update {
+                it.copy(
+                    precomputeReady = true,
+                    status = "Подсказка готова. Можно нажимать «Подсказка».",
+                )
+            }
         }
+    }
+
+    private fun clearPrepared() {
+        precomputeJob?.cancel()
+        prepared = null
+        _state.update { it.copy(precomputeReady = false) }
     }
 
     private fun dialogueContext(utterances: List<LiveUtterance>): DialogueContext {
@@ -524,8 +550,7 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loseRoute(message: String) {
         cueJob?.cancel()
-        precomputeJob?.cancel()
-        prepared = null
+        clearPrepared()
         output?.stopAndClear()
         output?.clearConfirmation()
         gate.onRouteLost()
