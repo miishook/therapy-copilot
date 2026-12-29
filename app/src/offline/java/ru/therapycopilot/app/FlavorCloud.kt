@@ -25,7 +25,7 @@ class FlavorCloud(@Suppress("UNUSED_PARAMETER") context: Context) : CloudFacade 
     override fun resetSafetyLock() = Unit
     override suspend fun checkConnection(): String = "В этой сборке сети нет."
     override fun engineOrNull(): HintEngine? = null
-    override suspend fun <T> backgroundHint(block: suspend () -> T): T = block()
+    override suspend fun <T> backgroundHint(block: suspend () -> T): T? = block()
 
     override fun describeRequest(context: DialogueContext): String = "Облако в сборке offline недоступно."
 }

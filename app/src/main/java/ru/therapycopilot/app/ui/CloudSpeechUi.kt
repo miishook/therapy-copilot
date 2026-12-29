@@ -19,11 +19,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -33,22 +30,24 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
 import ru.therapycopilot.app.hearing.CloudSpeechRuntime
 import ru.therapycopilot.app.hearing.ComparisonPhase
 import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.hearing.LiveUtterance
 import ru.therapycopilot.app.hearing.MicSource
+import ru.therapycopilot.app.hearing.SpeechModule
 import ru.therapycopilot.audio.InputPolicy
 import ru.therapycopilot.speech.ComparisonScript
 
-fun utteranceNote(line: LiveUtterance): String {
-    if (!line.onPhone && line.tokens == null && line.reason.isEmpty()) return ""
-    val delay = " · ${"%.1f".format(line.latencyMs / 1000.0)} с"
-    val phone = if (line.onPhone) " · распознано на телефоне" + (if (line.reason.isNotEmpty()) ": ${line.reason}" else "") else ""
-    val tokens = line.tokens?.let { " · $it ток." } ?: ""
-    return delay + phone + tokens
+@Composable
+fun UtteranceNote(line: LiveUtterance) {
+    if (!ru.therapycopilot.app.BuildConfig.LAB) return
+    Text(
+        SpeechModule.note(line.latencyMs, line.tokens, line.fallback),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (line.fallback.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -64,23 +63,18 @@ fun RecognitionStatus(hearing: HearingViewModel? = null) {
     val context = LocalContext.current
     val cloud = remember { CloudSpeechRuntime.get(context) }
     if (!cloud.available) return
-    val live = hearing?.state?.collectAsStateWithLifecycle()?.value?.live
-    var hintTokens by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            hintTokens = cloud.hintTokens()
-            delay(1_000)
-        }
+    val usage by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
+    if (usage.hasKey) {
+        CloudBanner()
+        Text("Распознаёт ${usage.model}.", style = MaterialTheme.typography.bodySmall)
+    } else {
+        Text("Нет ключа GigaChat, поэтому распознаёт телефон. Ключ вводится на стенде в настройках GigaChat.", color = MaterialTheme.colorScheme.error)
     }
-    CloudBanner()
-    Text("Распознаёт ${cloud.recognitionModel()}.", style = MaterialTheme.typography.bodySmall)
-    if (live != null) {
-        if (live.pendingSpeech > 1) Text("Распознавание отстаёт: в очереди ${live.pendingSpeech}", color = MaterialTheme.colorScheme.error)
-        Text(
-            "Токены за запись: распознавание ${live.speechTokens}, подсказки $hintTokens.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+    if (hearing != null) {
+        val state by hearing.state.collectAsStateWithLifecycle()
+        if (state.live.pendingSpeech > 1) Text("Распознавание отстаёт: в очереди ${state.live.pendingSpeech}", color = MaterialTheme.colorScheme.error)
     }
+    Text("Токены за сессию: распознавание ${usage.speechTokens}, подсказки ${usage.hintTokens}.", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -88,18 +82,11 @@ fun RecognitionModelPicker() {
     val context = LocalContext.current
     val cloud = remember { CloudSpeechRuntime.get(context) }
     if (!cloud.available) return
-    var selected by remember { mutableStateOf(cloud.recognitionModel()) }
+    val usage by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
     Text("Модель распознавания")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        cloud.recognitionModels.forEach { model ->
-            FilterChip(
-                selected = model == selected,
-                onClick = {
-                    cloud.selectRecognitionModel(model)
-                    selected = model
-                },
-                label = { Text(model) },
-            )
+    cloud.recognitionModels.forEach { model ->
+        OutlinedButton(onClick = { CloudSpeechRuntime.selectModel(model) }) {
+            Text(if (model == usage.model) "Выбрана $model" else model)
         }
     }
 }
@@ -145,7 +132,7 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
 
     OutlinedButton(onClick = onBack) { Text("Назад") }
     Text("Тест качества распознавания", style = MaterialTheme.typography.headlineSmall)
-    CloudBanner()
+    RecognitionStatus()
     when (state.phase) {
         ComparisonPhase.IDLE -> {
             Text("Прочитайте контрольный текст вслух с рабочего расстояния. На это есть одна минута. Одна и та же запись пройдёт через GigaChat и через телефон.")

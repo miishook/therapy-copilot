@@ -361,8 +361,8 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
             val pressedAt = SystemClock.elapsedRealtime()
             _state.update { it.copy(busy = true, status = "Готовлю подсказку…") }
             try {
+                awaitRecognizedSpeech()
                 withTimeout(15_000) {
-                    awaitRecognizedSpeech()
                     val live = HearingRuntime.snapshot()
                     if (live.utterances.isEmpty()) {
                         _state.update {
@@ -547,12 +547,12 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Hints use the text of every line already spoken, so they wait for recognition to catch up. */
-    private suspend fun awaitRecognizedSpeech() {
+    private suspend fun awaitRecognizedSpeech(quiet: Boolean = false) {
         if (!BuildConfig.LAB) return
         val started = SystemClock.elapsedRealtime()
-        while (HearingRuntime.snapshot().let { it.recording && (it.speaking || it.pendingSpeech > 0) }) {
-            if (SystemClock.elapsedRealtime() - started > 20_000) return
-            _state.update { it.copy(status = "Жду, пока распознается последняя реплика…") }
+        while (HearingRuntime.snapshot().let { it.recording && (it.heldSpeech || it.pendingSpeech > 0) }) {
+            if (SystemClock.elapsedRealtime() - started > 12_000) return
+            if (!quiet) _state.update { it.copy(status = "Жду, пока распознается последняя реплика…") }
             delay(100)
         }
     }
@@ -575,7 +575,14 @@ class CueViewModel(application: Application) : AndroidViewModel(application) {
         val version = contextVersion
         _state.update { it.copy(precomputeReady = false, status = "Считаю подсказку заранее…") }
         precomputeJob = viewModelScope.launch {
-            val result = cloud.backgroundHint { computeHint(utterances) }
+            var result: PipelineResult? = null
+            while (result == null) {
+                awaitRecognizedSpeech(quiet = true)
+                if (version != contextVersion) return@launch
+                result = cloud.backgroundHint { computeHint(utterances) }
+                if (result == null) delay(300)
+            }
+            if (result is PipelineResult.Shown && result.safety) HearingRuntime.speechSafetyLocked = true
             if (!isActive || version != contextVersion) return@launch
             prepared = PreparedHint(version, last.id, result)
             _state.update {

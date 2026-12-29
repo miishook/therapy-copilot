@@ -54,7 +54,9 @@ class CloudRecognizersTest {
     private val lane = CloudLane()
     private val http = GigaChatHttp(GigaChatEndpoints("$base/oauth", base, true), 5_000, lane = lane)
     private val client = GigaChatClient(http, GigaChatTokenProvider(http, MutableClock(0)) { "test" })
-    private val giga = GigaChatRecognizer(client, { "GigaChat-2-Pro" }, { hasKey })
+    private val giga = GigaChatRecognizer(client, { "GigaChat-2-Pro" }, { hasKey }, { used += it })
+    @Volatile private var used = 0
+    private suspend fun settled() = lane.speech { }
 
     @After
     fun tearDown() = server.stop(0)
@@ -64,7 +66,8 @@ class CloudRecognizersTest {
         val answer = giga.transcribe(wav)
         assertEquals("Привет, мир.", answer.text)
         assertEquals(42, answer.tokens)
-        assertEquals(42, giga.usageTokens)
+        assertEquals(42, used)
+        settled()
         assertEquals(listOf("/oauth", "/v1/files", "/v1/chat/completions", "/v1/files/abc-1/delete"), calls)
         assertTrue(bodies[1].contains("name=\"purpose\"") && bodies[1].contains("audio/wav"))
         assertTrue(bodies[2].contains("\"attachments\":[\"abc-1\"]") && bodies[2].contains("GigaChat-2-Pro"))
@@ -80,13 +83,16 @@ class CloudRecognizersTest {
         } catch (error: CloudSpeechException) {
             assertTrue(error.message!!.isNotEmpty())
         }
+        settled()
         assertEquals("/v1/files/abc-1/delete", calls.last())
         chatStatus = 200
         deleteStatus = 500
         giga.transcribe(wav)
+        settled()
         assertEquals(1, giga.undeletedFiles)
         deleteStatus = 200
         giga.transcribe(wav)
+        settled()
         assertEquals(0, giga.undeletedFiles)
     }
 
@@ -103,12 +109,12 @@ class CloudRecognizersTest {
 
     @Test
     fun requestsNeverOverlapAndSpeechGoesBeforeWaitingHints() = runBlocking {
-        chatDelayMs = 150
+        chatDelayMs = 400
         val order = CopyOnWriteArrayList<String>()
         val hint = async(Dispatchers.Default) { client.complete("{}") { true }; order += "hint1" }
-        Thread.sleep(40)
+        while ("/v1/chat/completions" !in calls) Thread.sleep(10)
         val hint2 = async(Dispatchers.Default) { client.complete("{}") { true }; order += "hint2" }
-        Thread.sleep(20)
+        Thread.sleep(100)
         val speech = async(Dispatchers.Default) { giga.transcribe(wav); order += "speech" }
         awaitAll(hint, hint2, speech)
         assertEquals(1, peak.get())
@@ -122,10 +128,10 @@ class CloudRecognizersTest {
         val background = async(Dispatchers.Default) {
             runCatching { CloudLane.background { client.complete("{}") { true } } }
         }
-        Thread.sleep(300)
+        while ("/v1/chat/completions" !in calls) Thread.sleep(10)
         chatDelayMs = 0
         giga.transcribe(wav)
-        assertTrue(background.await().isFailure)
+        assertTrue(background.await().exceptionOrNull() is HintPreempted)
         assertTrue(System.currentTimeMillis() - started < 2_500)
     }
 }

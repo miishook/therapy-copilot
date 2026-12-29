@@ -8,14 +8,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import ru.therapycopilot.audio.InputDevice
 import ru.therapycopilot.audio.SoundCheckBuffer
-import ru.therapycopilot.speech.CloudRecognizer
 import ru.therapycopilot.speech.CloudSpeechCancelled
 import ru.therapycopilot.speech.ComparisonRun
 import ru.therapycopilot.speech.ComparisonScript
-import ru.therapycopilot.speech.PhoneRecognizer
-import ru.therapycopilot.speech.RecognitionCuts
-import ru.therapycopilot.speech.ShortJoiner
 import ru.therapycopilot.speech.SpeechComparison
+import ru.therapycopilot.speech.SpeechPiece
 import ru.therapycopilot.speech.WordErrorRate
 import kotlin.concurrent.thread
 
@@ -98,7 +95,7 @@ class ComparisonViewModel(application: Application) : AndroidViewModel(applicati
     private fun compare(current: Job, source: MicSource, input: InputDevice) {
         val app = getApplication<Application>()
         val buffer = SoundCheckBuffer(SoundCheckBuffer.SAMPLE_RATE * ComparisonScript.SECONDS)
-        val cuts = ArrayList<RecognitionCuts.Cut>()
+        val cuts = ArrayList<SpeechPiece>()
         var engine: SherpaEngine? = null
         try {
             val details = MemoryCapture(app.getSystemService(AudioManager::class.java))
@@ -111,97 +108,41 @@ class ComparisonViewModel(application: Application) : AndroidViewModel(applicati
             val root = ModelStore(app).readyRoot() ?: throw CheckError("Модели слуха не готовы. Откройте экран слуха и дождитесь их.")
             val loaded = SherpaEngine(root)
             engine = loaded
-            cut(loaded, buffer, cuts)
+            cuts += SpeechModule.cut(loaded, buffer, bySpeaker = false)
             buffer.clear()
             if (cuts.isEmpty()) throw CheckError("В записи не найдено речи.")
-            val pieces = cuts.map { it.samples.copyOfRange(it.from, it.to) }
-
-            val wasLocked = HearingRuntime.speechSafetyLocked
-            HearingRuntime.speechSafetyLocked = false
-            val phoneRun = SpeechComparison.run("На телефоне", pieces, { SystemClock.elapsedRealtime() }, { current.cancelled }) { loaded.transcribe(it) }
+            val pieces = cuts.map { it.samples }
+            val recognizer = SpeechModule.recognizer(app, loaded)
+            val model = CloudSpeechRuntime.state.value.model
+            val phoneRun = SpeechComparison.run("На телефоне", pieces, { SystemClock.elapsedRealtime() }, { current.cancelled }) {
+                recognizer.recognizeOnPhone(it)
+            }
+            val lines = ArrayList<String>()
             var tokens = 0
             var fallbacks = 0
-            val cloudRun = if (!cloud.available) {
-                ComparisonRun(cloud.recognitionModel(), error = "В этой сборке сети нет.")
-            } else {
-                val recognizer = CloudRecognizer(
-                    now = { SystemClock.elapsedRealtime() },
-                    local = loaded::transcribe,
-                    unsafe = { false },
-                    send = { wav -> cloud.transcribe(wav).let { CloudRecognizer.CloudText(it.first, it.second) } },
-                )
-                var failure: String? = null
-                val texts = ArrayList<String>()
-                var total = 0L
-                val latch = java.util.concurrent.CountDownLatch(cuts.size)
-                cuts.forEachIndexed { index, c ->
-                    update(current) { it.copy(status = "GigaChat: кусок ${index + 1} из ${cuts.size}") }
-                    val started = SystemClock.elapsedRealtime()
-                    recognizer.submit(c, started, settle = {}) { spoken ->
-                        if (spoken.onPhone) {
-                            fallbacks++
-                            if (failure == null) failure = spoken.reason
-                        }
-                        spoken.tokens?.let { tokens += it }
-                        texts += spoken.text
-                        total += spoken.delayMs
-                        latch.countDown()
-                    }
-                }
-                while (!latch.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    if (current.cancelled) {
-                        recognizer.cancel()
-                        throw CloudSpeechCancelled()
-                    }
-                }
-                recognizer.finish()
-                ComparisonRun(cloud.recognitionModel(), texts.filter { it.isNotEmpty() }.joinToString(" "), total, cuts.size)
+            var index = 0
+            val cloudRun = SpeechComparison.run(
+                model, pieces, { SystemClock.elapsedRealtime() }, { current.cancelled },
+                progress = { n -> update(current) { it.copy(status = "GigaChat: кусок $n из ${pieces.size}") } },
+            ) { piece ->
+                val started = SystemClock.elapsedRealtime()
+                val result = recognizer.recognize(piece) { current.cancelled }
+                if (current.cancelled) throw CloudSpeechCancelled()
+                tokens += result.tokens ?: 0
+                if (result.onPhone) fallbacks++
+                lines += "Кусок ${++index}: " + SpeechModule.note(SystemClock.elapsedRealtime() - started, result.tokens, result.fallback)
+                result.text
             }
-            HearingRuntime.speechSafetyLocked = wasLocked
             val (scored, used) = SpeechComparison.score(ComparisonScript.text, listOf(phoneRun, cloudRun), timeUp)
             val words = WordErrorRate.normalize(ComparisonScript.text).size
             val partial = if (used < words) "Минута закончилась раньше текста, поэтому оценка по первым $used словам из $words.\n" else ""
             val summary = "${partial}Кусков речи: ${cuts.size}. Токены GigaChat: $tokens. Кусков распознано на телефоне: $fallbacks.\n" +
-                details.lines().take(2).joinToString("\n") + "\n" + cloud.warning()
+                lines.joinToString("\n") + "\n" + details.lines().take(2).joinToString("\n") + "\n" + cloud.warning()
             update(current) { ComparisonState(runs = scored, summary = summary.trim()) }
-            pieces.forEach { it.fill(0f) }
         } finally {
             buffer.clear()
             cuts.forEach { it.samples.fill(0f) }
             engine?.release()
-        }
-    }
-
-    private fun cut(engine: SherpaEngine, buffer: SoundCheckBuffer, cuts: MutableList<RecognitionCuts.Cut>) {
-        val history = AudioHistory(buffer.size + 16_000)
-        val joiner = ShortJoiner { from, to, _ ->
-            if (RecognitionCuts.silent(history.copy(from, to))) return@ShortJoiner
-            val padStart = (from - RecognitionCuts.PAD).coerceAtLeast(0)
-            val audio = history.copy(padStart, to + RecognitionCuts.PAD)
-            cuts += RecognitionCuts.cut(audio, (from - padStart).toInt(), (to - padStart).toInt())
-        }
-        var offset = 0
-        while (offset < buffer.size) {
-            val count = minOf(512, buffer.size - offset)
-            val chunk = FloatArray(count) { buffer.samples[offset + it] / 32768f }
-            history.append(chunk)
-            engine.vad.acceptWaveform(chunk)
-            chunk.fill(0f)
-            drain(engine, joiner)
-            offset += count
-        }
-        engine.vad.flush()
-        drain(engine, joiner)
-        joiner.flush()
-        history.clear()
-    }
-
-    private fun drain(engine: SherpaEngine, joiner: ShortJoiner) {
-        while (!engine.vad.empty()) {
-            val segment = engine.vad.front()
-            engine.vad.pop()
-            joiner.add(segment.start, segment.samples.size, 0)
-            segment.samples.fill(0f)
         }
     }
 }

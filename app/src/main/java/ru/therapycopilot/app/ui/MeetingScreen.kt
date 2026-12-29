@@ -158,7 +158,8 @@ fun MeetingScreen(
             Text("Подход сейчас: ${if (meeting.autoApproach) "Авто, ${cue.approach.titleRu}" else cue.approach.titleRu}")
             val last = hearing.live.utterances.lastOrNull()
             if (last != null) {
-                Text("Последняя реплика. ${last.role.titleRu}: ${last.text}${utteranceNote(last)}")
+                Text("Последняя реплика. ${last.role.titleRu}: ${last.text}")
+                UtteranceNote(last)
             } else {
                 Text("Реплик ещё нет.")
             }

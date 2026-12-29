@@ -111,6 +111,7 @@ fun HearingApp(
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
             Text("Прочитайте текст 20–30 секунд. Приложение запомнит голос специалиста.")
+            RecognitionStatus(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             Text(CalibrationScript.enrollmentText)
             OutlinedButton(onClick = { viewModel.setPersistPrint(!state.persistPrint) }) {
@@ -220,7 +221,8 @@ private fun UtteranceList(viewModel: HearingViewModel, utterances: List<ru.thera
     utterances.forEach { line ->
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val score = line.similarity?.let { " · ${"%.2f".format(it)}" } ?: ""
-            Text("${line.role.titleRu}: ${line.text}$score${if (ru.therapycopilot.app.BuildConfig.LAB) utteranceNote(line) else ""}")
+            Text("${line.role.titleRu}: ${line.text}$score")
+            UtteranceNote(line)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.SPECIALIST) }) { Text("Специалист") }
                 OutlinedButton(onClick = { viewModel.correctRole(line.id, HeardRole.INTERLOCUTOR) }) { Text("Собеседник") }

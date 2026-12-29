@@ -51,20 +51,18 @@ class GigaChatHintEngine(
                     }
                 }
             }
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
         } catch (error: GigaChatException) {
             if (!gate.isCurrent(token)) EngineOutcome.Cancelled else EngineOutcome.Failed(userMessage(error))
         } finally {
-            gate.finish(token)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.finish(token) }
         }
     }
 }
 
 internal fun usageTokens(body: String): Int? = try {
-    kotlinx.serialization.json.Json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonObject }["usage"]
-        ?.let { it as kotlinx.serialization.json.JsonObject }?.get("total_tokens")
-        ?.let { (it as kotlinx.serialization.json.JsonPrimitive).content.toIntOrNull() }
+    val root = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+    val usage = root["usage"] as? kotlinx.serialization.json.JsonObject
+    (usage?.get("total_tokens") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
 } catch (_: Exception) {
     null
 }

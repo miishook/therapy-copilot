@@ -21,8 +21,7 @@ data class LiveUtterance(
     val durationSeconds: Float,
     val latencyMs: Long,
     val similarity: Float?,
-    val onPhone: Boolean = false,
-    val reason: String = "",
+    val fallback: String = "",
     val tokens: Int? = null,
 )
 
@@ -38,7 +37,7 @@ data class HearingLiveState(
     val error: String? = null,
     val speaking: Boolean = false,
     val pendingSpeech: Int = 0,
-    val speechTokens: Int = 0,
+    val heldSpeech: Boolean = false,
 )
 
 object HearingRuntime {
@@ -86,7 +85,6 @@ object HearingRuntime {
                 status = "Идёт запись. Можно погасить экран.",
             )
         }
-        _state.update { it.copy(speechTokens = 0) }
     }
 
     fun clearMeeting() {

@@ -239,6 +239,7 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
         key = ""
     }) { Text("Сохранить ключ") }
     Text(state.keyPresentMessage)
+    RecognitionModelPicker()
     Text("Модель подсказок")
     state.cloud.let {
         listOf("GigaChat-2-Pro", "GigaChat-2", "GigaChat-2-Max", "GigaChat-3-Ultra").forEach { model ->
@@ -260,7 +261,6 @@ private fun SettingsScreen(viewModel: StandViewModel, state: ru.therapycopilot.a
         Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
     }
     OutlinedButton(onClick = viewModel::forgetKey) { Text("Забыть ключ") }
-    RecognitionModelPicker()
     Spacer(Modifier.height(8.dp))
     Text("Проверка подключения не отправляет диалог. Учебную подсказку запросите на стенде.")
 }

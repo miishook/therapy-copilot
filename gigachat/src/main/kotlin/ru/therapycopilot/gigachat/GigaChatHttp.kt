@@ -2,11 +2,8 @@ package ru.therapycopilot.gigachat
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -63,7 +60,7 @@ class GigaChatHttp(
         return execute(request)
     }
 
-    /** Speech requests may run while a background hint holds the lane; the lane itself orders them. */
+    /** Holds the lane for a whole upload, chat and delete sequence. */
     suspend fun <T> speech(call: suspend () -> T): T = when {
         lane == null -> call()
         currentCoroutineContext()[SpeechTurn] != null -> call()
@@ -112,33 +109,33 @@ class GigaChatHttp(
     }
 
     private suspend fun execute(request: Request): HttpTextResponse =
-        if (lane == null || currentCoroutineContext()[SpeechTurn] != null) executeNow(request) else lane.hint { executeNow(request) }
+        if (lane == null || currentCoroutineContext()[SpeechTurn] != null) {
+            executeNow(request, null)
+        } else {
+            lane.hint { turn -> executeNow(request, turn) }
+        }
 
-    private suspend fun executeNow(request: Request): HttpTextResponse = suspendCancellableCoroutine { continuation ->
+    private suspend fun executeNow(request: Request, turn: CloudLane.Turn?): HttpTextResponse = withContext(Dispatchers.IO) {
         val call = http.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
+        turn?.onAbort { call.cancel() }
         try {
             call.execute().use { response ->
                 if (response.isRedirect) {
                     throw GigaChatException.Network("Перенаправление отклонено")
                 }
                 val retry = response.header("Retry-After")?.toLongOrNull()
-                continuation.resume(HttpTextResponse(response.code, response.body?.string().orEmpty(), retry))
+                HttpTextResponse(response.code, response.body?.string().orEmpty(), retry)
             }
-        } catch (error: SocketTimeoutException) {
-            continuation.resumeWithException(GigaChatException.Timeout("timeout"))
-        } catch (error: InterruptedIOException) {
-            continuation.resumeWithException(GigaChatException.Timeout("timeout"))
         } catch (error: IOException) {
-            if (continuation.isCancelled) {
-                continuation.resumeWithException(kotlinx.coroutines.CancellationException("cancelled"))
-            } else if (error.message.orEmpty().contains("timeout", ignoreCase = true)) {
-                continuation.resumeWithException(GigaChatException.Timeout("timeout"))
-            } else {
-                continuation.resumeWithException(GigaChatException.Network("network"))
+            if (turn?.preempted == true) throw HintPreempted()
+            if (error is SocketTimeoutException || error is InterruptedIOException ||
+                error.message.orEmpty().contains("timeout", ignoreCase = true)
+            ) {
+                throw GigaChatException.Timeout("timeout")
             }
-        } catch (error: Exception) {
-            continuation.resumeWithException(error)
+            throw GigaChatException.Network("network")
+        } finally {
+            turn?.onAbort(null)
         }
     }
 

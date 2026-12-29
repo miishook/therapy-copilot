@@ -1,9 +1,6 @@
 package ru.therapycopilot.gigachat
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
@@ -11,59 +8,78 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * One request at a time for the personal key. Speech requests go before waiting hints,
- * and a running hint made under [background] gives up its turn to speech.
+ * One GigaChat request at a time. Speech goes ahead of waiting hints, and a running
+ * background hint is aborted for speech. A hint requested by the user finishes first.
  */
 class CloudLane {
-    private class Waiter(val ready: CompletableDeferred<Unit> = CompletableDeferred())
+    private class Waiter {
+        val ready = CompletableDeferred<Unit>()
+    }
 
     private val lock = Any()
     private val speechQueue = ArrayDeque<Waiter>()
     private val hintQueue = ArrayDeque<Waiter>()
     private var busy = false
-    private var runningBackground: Job? = null
+    private var runningBackground: Turn? = null
 
-    val waitingSpeech: Int get() = synchronized(lock) { speechQueue.size }
+    class Turn(private val background: Boolean) {
+        private var abort: (() -> Unit)? = null
 
-    suspend fun <T> speech(block: suspend () -> T): T = enter(true, block)
+        @Volatile
+        var preempted = false
+            private set
 
-    suspend fun <T> hint(block: suspend () -> T): T = enter(false, block)
+        val isBackground get() = background
 
-    private suspend fun <T> enter(speech: Boolean, block: suspend () -> T): T {
-        val background = !speech && currentCoroutineContext()[Background] != null
+        @Synchronized
+        fun onAbort(action: (() -> Unit)?) {
+            abort = action
+            if (preempted) action?.invoke()
+        }
+
+        @Synchronized
+        fun preempt() {
+            preempted = true
+            abort?.invoke()
+        }
+    }
+
+    suspend fun <T> speech(block: suspend () -> T): T = enter(true, false) { block() }
+
+    suspend fun <T> hint(block: suspend (Turn) -> T): T =
+        enter(false, currentCoroutineContext()[Background] != null, block)
+
+    private suspend fun <T> enter(speech: Boolean, background: Boolean, block: suspend (Turn) -> T): T {
         val waiter = Waiter()
+        val queue = if (speech) speechQueue else hintQueue
         synchronized(lock) {
-            (if (speech) speechQueue else hintQueue).addLast(waiter)
-            if (speech) runningBackground?.cancel()
+            queue.addLast(waiter)
+            if (speech) runningBackground?.preempt()
             grant()
         }
         try {
             waiter.ready.await()
         } catch (error: Throwable) {
-            withContext(NonCancellable) { leave(waiter, speech) }
+            synchronized(lock) {
+                if (!queue.remove(waiter)) release()
+            }
             throw error
         }
+        val turn = Turn(background)
         try {
-            if (!background) return block()
-            return coroutineScope {
-                synchronized(lock) {
-                    runningBackground = coroutineContext[Job]
-                    if (speechQueue.isNotEmpty()) runningBackground?.cancel()
-                }
-                block()
+            if (background) synchronized(lock) {
+                runningBackground = turn
+                if (speechQueue.isNotEmpty()) turn.preempt()
             }
+            return block(turn)
         } finally {
-            synchronized(lock) {
-                runningBackground = null
-                busy = false
-                grant()
-            }
+            synchronized(lock) { release() }
         }
     }
 
-    private fun leave(waiter: Waiter, speech: Boolean) = synchronized(lock) {
-        val removed = (if (speech) speechQueue else hintQueue).remove(waiter)
-        if (!removed && waiter.ready.isCompleted && !waiter.ready.isCancelled) busy = false
+    private fun release() {
+        runningBackground = null
+        busy = false
         grant()
     }
 
@@ -82,3 +98,5 @@ class CloudLane {
         suspend fun <T> background(block: suspend () -> T): T = withContext(Background()) { block() }
     }
 }
+
+class HintPreempted : Exception("preempted")

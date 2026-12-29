@@ -22,9 +22,10 @@ class FlavorCloud(context: Context) : CloudFacade {
     private val http = GigaChatHttp(GigaChatEndpoints(), 20_000, lane = LabGigaChat.lane)
     private val tokens = GigaChatTokenProvider(http, SystemEpochClock()) { secrets.readKey() }
     private val client = GigaChatClient(http, tokens)
-    private val engine = GigaChatHintEngine(client, session, gate, LabGigaChat::addHintTokens)
+    private val engine = GigaChatHintEngine(client, session, gate, ru.therapycopilot.app.hearing.CloudSpeechRuntime::addHintTokens)
 
     init {
+        session.selectedModel = LabGigaChat.sessions.firstOrNull()?.selectedModel ?: GigaChatModels.DEFAULT
         LabGigaChat.sessions += session
     }
 
@@ -63,7 +64,7 @@ class FlavorCloud(context: Context) : CloudFacade {
     }
 
     override fun selectModel(model: String) {
-        session.selectedModel = model
+        LabGigaChat.sessions.forEach { it.selectedModel = model }
     }
 
     override fun setPlainJsonMode(enabled: Boolean) {
@@ -92,7 +93,11 @@ class FlavorCloud(context: Context) : CloudFacade {
 
     override fun engineOrNull(): HintEngine? = if (session.consentGranted && secrets.hasKey()) engine else null
 
-    override suspend fun <T> backgroundHint(block: suspend () -> T): T = ru.therapycopilot.gigachat.CloudLane.background(block)
+    override suspend fun <T> backgroundHint(block: suspend () -> T): T? = try {
+        ru.therapycopilot.gigachat.CloudLane.background(block)
+    } catch (_: ru.therapycopilot.gigachat.HintPreempted) {
+        null
+    }
 
     override fun describeRequest(context: DialogueContext): String =
         HintRequestFactory.describeOutgoing(context, session.selectedModel)
