@@ -62,6 +62,7 @@ object SpeechkitProto {
         var startMs = 0L
         var endMs = 0L
         var finalIndex = -1L
+        var words = emptyList<SpeechkitWord>()
         while (reader.hasMore()) {
             val tag = reader.readTag()
             when (tag ushr 3) {
@@ -79,6 +80,7 @@ object SpeechkitProto {
                     text = parsed.text
                     startMs = parsed.startMs
                     endMs = parsed.endMs
+                    words = parsed.words
                 }
                 7 -> {
                     val refinement = parseRefinement(reader.readBytes())
@@ -94,7 +96,7 @@ object SpeechkitProto {
             }
         }
         if (kind == EventKind.FINAL && finalIndex < 0) finalIndex = cursors.finalIndex
-        return SpeechkitEvent(kind, text, startMs, endMs, finalIndex, cursors)
+        return SpeechkitEvent(kind, text, startMs, endMs, finalIndex, cursors, words)
     }
 
     private fun parseCursors(bytes: ByteArray): AudioCursors {
@@ -123,6 +125,7 @@ object SpeechkitProto {
         var text = ""
         var start = 0L
         var end = 0L
+        var words = emptyList<SpeechkitWord>()
         while (reader.hasMore()) {
             val tag = reader.readTag()
             if (tag ushr 3 == 1) {
@@ -131,12 +134,13 @@ object SpeechkitProto {
                     text = alternative.text
                     start = alternative.startMs
                     end = alternative.endMs
+                    words = alternative.words
                 }
             } else {
                 reader.skip(tag and 7)
             }
         }
-        return ParsedText(text, start, end)
+        return ParsedText(text, start, end, words)
     }
 
     private fun parseAlternative(bytes: ByteArray): ParsedText {
@@ -146,13 +150,15 @@ object SpeechkitProto {
         var end = 0L
         var wordStart = -1L
         var wordEnd = 0L
+        val words = ArrayList<SpeechkitWord>()
         while (reader.hasMore()) {
             val tag = reader.readTag()
             when (tag ushr 3) {
                 1 -> {
-                    val word = parseWordTimes(reader.readBytes())
-                    if (wordStart < 0) wordStart = word.first
-                    if (word.second > wordEnd) wordEnd = word.second
+                    val word = parseWord(reader.readBytes())
+                    words += word
+                    if (wordStart < 0) wordStart = word.startMs
+                    if (word.endMs > wordEnd) wordEnd = word.endMs
                 }
                 2 -> text = reader.readBytes().toString(Charsets.UTF_8)
                 3 -> start = reader.readVarint()
@@ -164,22 +170,24 @@ object SpeechkitProto {
             start = wordStart
             end = wordEnd
         }
-        return ParsedText(text, start, end)
+        return ParsedText(text, start, end, words.filter { it.text.isNotBlank() && it.endMs > it.startMs })
     }
 
-    private fun parseWordTimes(bytes: ByteArray): Pair<Long, Long> {
+    private fun parseWord(bytes: ByteArray): SpeechkitWord {
         val reader = ProtoReader(bytes)
+        var text = ""
         var start = 0L
         var end = 0L
         while (reader.hasMore()) {
             val tag = reader.readTag()
             when (tag ushr 3) {
+                1 -> text = reader.readBytes().toString(Charsets.UTF_8)
                 2 -> start = reader.readVarint()
                 3 -> end = reader.readVarint()
                 else -> reader.skip(tag and 7)
             }
         }
-        return start to end
+        return SpeechkitWord(text, start, end)
     }
 
     private fun parseRefinement(bytes: ByteArray): Pair<String, Long> {
@@ -234,6 +242,8 @@ data class AudioCursors(
     val eouTimeMs: Long = 0,
 )
 
+data class SpeechkitWord(val text: String, val startMs: Long, val endMs: Long)
+
 data class SpeechkitEvent(
     val kind: EventKind,
     val text: String,
@@ -241,9 +251,15 @@ data class SpeechkitEvent(
     val endMs: Long,
     val finalIndex: Long,
     val cursors: AudioCursors,
+    val words: List<SpeechkitWord> = emptyList(),
 )
 
-private data class ParsedText(val text: String, val startMs: Long, val endMs: Long)
+private data class ParsedText(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val words: List<SpeechkitWord> = emptyList(),
+)
 
 private class ProtoReader(private val bytes: ByteArray) {
     private var index = 0

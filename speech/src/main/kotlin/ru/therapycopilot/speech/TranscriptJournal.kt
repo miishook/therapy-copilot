@@ -14,6 +14,8 @@ data class TranscriptLine(
     val roleSource: String = "",
     val manual: Boolean = false,
     val textVersion: Int = 1,
+    val speakerManual: Boolean = false,
+    val mixed: Boolean = false,
 )
 
 data class TranscriptSnapshot(
@@ -41,6 +43,8 @@ object TranscriptJournal {
         var source = ""
         var manual = false
         var version = 1
+        var speakerManual = false
+        var mixed = false
         for (line in text.lineSequence()) {
             when {
                 line.startsWith("done=") -> done += line.substringAfter("done=")
@@ -55,10 +59,12 @@ object TranscriptJournal {
                 line.startsWith("source=") -> source = line.substringAfter("source=")
                 line.startsWith("manual=") -> manual = line.substringAfter("manual=") == "1"
                 line.startsWith("version=") -> version = line.substringAfter("version=").toIntOrNull() ?: 1
+                line.startsWith("speakermanual=") -> speakerManual = line.substringAfter("speakermanual=") == "1"
+                line.startsWith("mixed=") -> mixed = line.substringAfter("mixed=") == "1"
                 line.startsWith("samples=") -> samples += line.substringAfter("samples=").toLongOrNull() ?: 0L
                 line.startsWith("text=") -> {
                     val stable = id.ifBlank { "line-${lines.size + 1}" }
-                    lines += TranscriptLine(chunk, at, role, line.substringAfter("text="), note, id = stable, endSamples = end, speakerId = speaker, voiceRole = voice, roleSource = source, manual = manual, textVersion = version)
+                    lines += TranscriptLine(chunk, at, role, line.substringAfter("text="), note, id = stable, endSamples = end, speakerId = speaker, voiceRole = voice, roleSource = source, manual = manual, textVersion = version, speakerManual = speakerManual, mixed = mixed)
                     note = ""
                     id = ""
                     end = 0L
@@ -67,6 +73,8 @@ object TranscriptJournal {
                     source = ""
                     manual = false
                     version = 1
+                    speakerManual = false
+                    mixed = false
                 }
             }
         }
@@ -82,7 +90,8 @@ object TranscriptJournal {
         return text.trimEnd() +
             "\ndone=${line.chunk}\nat=${line.atSamples}\nchunk=${line.chunk}\nsamples=$samples\nrole=${line.role}\nnote=$mark" +
             "\nid=${line.id}\nend=${line.endSamples}\nspeaker=${line.speakerId}\nvoice=${line.voiceRole}\nsource=${line.roleSource}" +
-            "\nmanual=${if (line.manual) 1 else 0}\nversion=${line.textVersion}\ntext=$safe\n"
+            "\nmanual=${if (line.manual) 1 else 0}\nversion=${line.textVersion}" +
+            "\nspeakermanual=${if (line.speakerManual) 1 else 0}\nmixed=${if (line.mixed) 1 else 0}\ntext=$safe\n"
     }
 
     fun writeAll(lines: List<TranscriptLine>): String {

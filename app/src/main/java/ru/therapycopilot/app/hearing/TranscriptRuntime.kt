@@ -26,6 +26,15 @@ data class TranscriptLiveState(
     val receivedSeconds: Int = 0,
     val report: String = "",
     val voiceSimilarity: String = "",
+    val speakerGroups: Int = 0,
+    val currentSpeaker: String = "",
+    val voiceBusy: Boolean = false,
+    val calibrated: Boolean = false,
+    val embedMs: Int = 0,
+    val speakerChanges: Int = 0,
+    val refineStatus: String = "",
+    val unknownLines: Int = 0,
+    val voiceDecision: String = "",
 )
 
 object TranscriptRuntime {

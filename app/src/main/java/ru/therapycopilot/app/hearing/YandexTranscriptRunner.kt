@@ -49,6 +49,7 @@ class YandexTranscriptRunner(private val context: Context) {
         val settings = RecognitionSettings(context)
         val files = SessionFiles(context)
         live.restore(TranscriptJournal.parse(files.transcriptText()).lines, 0L)
+        startVoiceWorker(files)
         val grpc = SpeechkitGrpc()
         var call: SpeechkitCall? = null
         var engine: SherpaEngine? = null
@@ -79,7 +80,7 @@ class YandexTranscriptRunner(private val context: Context) {
                     if (call != null) {
                         finishSession(call, files, engine)
                         call = null
-                        RoleAnalysis.request(context, finishing = false)
+                        DiarizationPass.request(context, thenRoles = true, finishing = false)
                     }
                     publish("Запись приостановлена.", "пауза")
                     Thread.sleep(200)
@@ -146,7 +147,7 @@ class YandexTranscriptRunner(private val context: Context) {
                         persist(files)
                         gaps += 1
                     }
-                    RoleAnalysis.request(context, finishing = true)
+                    DiarizationPass.request(context, thenRoles = true, finishing = true)
                     break
                 } else {
                     Thread.sleep(40)
@@ -161,7 +162,81 @@ class YandexTranscriptRunner(private val context: Context) {
             runCatching { call?.finish() }
             grpc.shutdown()
             engine?.release()
+            voiceRunning = false
         }
+    }
+
+    private data class VoiceJob(
+        val id: String,
+        val at: Long,
+        val end: Long,
+        val originMs: Long,
+        val words: List<ru.therapycopilot.speechkit.SpeechkitWord>,
+    )
+
+    private val voiceJobs = java.util.concurrent.ConcurrentLinkedQueue<VoiceJob>()
+    @Volatile private var voiceRunning = false
+
+    private fun startVoiceWorker(files: SessionFiles) {
+        if (voiceRunning) return
+        voiceRunning = true
+        Thread({
+            val root = ModelStore(context).readyRoot()
+            val voiceEngine = root?.let { SherpaEngine(it) }
+            try {
+                while (voiceRunning || voiceJobs.isNotEmpty()) {
+                    val job = voiceJobs.poll()
+                    if (job == null) {
+                        Thread.sleep(40)
+                        continue
+                    }
+                    if (voiceEngine == null) continue
+                    if (MeetingSpeakers.refineStatus == "идёт") {
+                        voiceJobs += job
+                        Thread.sleep(80)
+                        continue
+                    }
+                    MeetingSpeakers.busy = true
+                    try {
+                        labelVoice(job, voiceEngine, files)
+                    } finally {
+                        MeetingSpeakers.busy = false
+                    }
+                }
+            } finally {
+                voiceEngine?.release()
+            }
+        }, "session-voice").start()
+    }
+
+    private fun offerVoice(id: String, at: Long, end: Long, originMs: Long, words: List<ru.therapycopilot.speechkit.SpeechkitWord>, files: SessionFiles) {
+        if (voiceJobs.size >= 8) return
+        voiceJobs += VoiceJob(id, at, end, originMs, words)
+    }
+
+    private fun labelVoice(job: VoiceJob, engine: SherpaEngine, files: SessionFiles) {
+        val span = ru.therapycopilot.speech.RoleAudio.span(job.at, job.end, StreamAudioBus.capturedSamples)
+        val length = (span.second - span.first).toInt().coerceAtLeast(1)
+        val pcm = StreamAudioBus.window.read(span.first, length) ?: readSession(files, span.first, length) ?: return
+        val samples = FloatArray(pcm.size / 2) { index ->
+            val lo = pcm[index * 2].toInt() and 0xff
+            val hi = pcm[index * 2 + 1].toInt()
+            var value = (hi shl 8) or lo
+            if (value > 32767) value -= 65536
+            value / 32768f
+        }
+        pcm.fill(0)
+        val print = HearingRuntime.voicePrint ?: VoicePrintStore(context).current()
+        val originalLong = job.end - job.at >= SpeakerAnalysis.MIN_PROFILE
+        val guess = SpeakerAnalysis.guess(samples, engine::embedding, print, updateProfiles = originalLong)
+        samples.fill(0f)
+        lastSimilarity = guess.similarity.takeIf { print != null }
+        val line = live.finals().firstOrNull { it.id == job.id } ?: return
+        val split = SpeakerAnalysis.splitLine(line, job.words, guess, job.originMs)
+        if (split != null) live.replaceFinal(job.id, split)
+        else live.assignSpeaker(job.id, guess.speakerId, guess.mixed, SpeakerAnalysis.voiceMark(guess.similarity, print != null))
+        persist(files)
+        publish(TranscriptRuntime.state.value.status, TranscriptRuntime.state.value.connection)
     }
 
     private fun recentPauseMs(): Long {
@@ -228,9 +303,9 @@ class YandexTranscriptRunner(private val context: Context) {
                     } else {
                         ""
                     }
-                    val role = if (engine == null) "неясно" else roleFor(at, end, engine, files)
-                    if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, role, event.text, note)) {
+                    if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, "неясно", event.text, note)) {
                         persist(files)
+                        offerVoice("${incoming.sessionId}-${event.finalIndex}", at, end, event.startMs, event.words, files)
                     }
                     if (speechStartedNanos > 0L) finalLagMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
                     speechStartedNanos = 0L
@@ -331,6 +406,15 @@ class YandexTranscriptRunner(private val context: Context) {
                 receivedSeconds = (receivedMs / 1000L).toInt(),
                 report = report(lag),
                 voiceSimilarity = lastSimilarity?.let { "%.2f".format(it) } ?: "нет данных",
+                speakerGroups = MeetingSpeakers.tracker.speakerCount(),
+                currentSpeaker = MeetingSpeakers.currentSpeaker,
+                voiceBusy = MeetingSpeakers.busy,
+                calibrated = HearingRuntime.voicePrint != null || VoicePrintStore(context).current() != null,
+                embedMs = MeetingSpeakers.embedMs,
+                speakerChanges = MeetingSpeakers.tracker.changes,
+                refineStatus = MeetingSpeakers.refineStatus,
+                unknownLines = live.finals().count { it.text.isNotBlank() && (it.speakerId.isBlank() || it.speakerId == "UNKNOWN" || it.mixed) },
+                voiceDecision = MeetingSpeakers.lastDecision,
             )
         }
     }

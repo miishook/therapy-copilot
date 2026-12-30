@@ -36,6 +36,8 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
     val context = LocalContext.current
     val engine = remember { ru.therapycopilot.app.hearing.RecognitionSettings(context).engine() }
     var showDiagnostics by remember { mutableStateOf(true) }
+    var pendingSpeakerRole by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSwap by remember { mutableStateOf(false) }
     BackHandler(onBack = onBack)
     LaunchedEffect(Unit) { session.refresh() }
 
@@ -86,6 +88,15 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Поток: ${if (state.transcript.streamNumber == 0) "нет данных" else state.transcript.streamNumber}")
                     Text("Ошибок: ${state.transcript.errors}")
                     Text("Сходство с голосом специалиста: ${state.transcript.voiceSimilarity.ifBlank { "нет данных" }}")
+                    Text("Голосовых групп: ${state.transcript.speakerGroups}")
+                    Text("Текущий говорящий: ${state.transcript.currentSpeaker.ifBlank { "нет данных" }}")
+                    Text("Анализ голоса: ${if (state.transcript.voiceBusy) "идёт" else "ожидание"}")
+                    Text("Калибровка специалиста: ${if (state.transcript.calibrated) "есть" else "нет"}")
+                    Text("Время отпечатка: ${state.transcript.embedMs} мс")
+                    Text("Смен говорящего: ${state.transcript.speakerChanges}")
+                    Text("Уточнение после паузы: ${state.transcript.refineStatus.ifBlank { "нет" }}")
+                    Text("Неопределённых реплик: ${state.transcript.unknownLines}")
+                    Text("Решение по голосу: ${state.transcript.voiceDecision.ifBlank { "нет данных" }}")
                     Text("Отчёт: ${state.transcript.report.ifBlank { "нет данных" }}")
                     OutlinedButton(onClick = {
                         val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; ${state.transcript.report}"
@@ -99,13 +110,17 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             val at = (line.atSamples / 16_000L).toInt()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val role = if (line.partial) "предварительно" else displayRole(line.role)
-                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = roleColor(line.role, line.partial), style = MaterialTheme.typography.labelLarge)
+                    val role = if (line.partial) "предварительно" else displaySpeaker(line.speakerId, line.role, line.mixed)
+                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = speakerColor(line.speakerId, line.role, line.partial), style = MaterialTheme.typography.labelLarge)
                     if (!line.partial && line.id.isNotBlank()) {
                         androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { session.correctRole(line.id, "специалист") }) { Text("Специалист") }
                             OutlinedButton(onClick = { session.correctRole(line.id, "клиент") }) { Text("Клиент") }
                             OutlinedButton(onClick = { session.correctRole(line.id, "неясно") }) { Text("Не определено") }
+                        }
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { session.correctSpeaker(line.id, "SPEAKER_1") }) { Text("Это спикер 1") }
+                            OutlinedButton(onClick = { session.correctSpeaker(line.id, "SPEAKER_2") }) { Text("Это спикер 2") }
                         }
                     }
                     Text(
@@ -115,6 +130,29 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     if (line.note.isNotBlank()) Text(line.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+        if (state.transcript.lines.any { it.speakerId == "SPEAKER_1" || it.speakerId == "SPEAKER_2" }) {
+            Text("Роль всей группы")
+            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_1" to "специалист" }) { Text("Спикер 1 — специалист") }
+            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_2" to "клиент" }) { Text("Спикер 2 — клиент") }
+            OutlinedButton(onClick = { pendingSwap = true }) { Text("Поменять роли спикеров") }
+            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_1" to "неясно" }) { Text("Спикер 1 — не определено") }
+        }
+        pendingSpeakerRole?.let { pending ->
+            Text("Назначить эту роль всем репликам ${speakerTitle(pending.first)}?")
+            Button(onClick = {
+                session.assignSpeakerRole(pending.first, pending.second)
+                pendingSpeakerRole = null
+            }) { Text("Подтвердить") }
+            OutlinedButton(onClick = { pendingSpeakerRole = null }) { Text("Отмена") }
+        }
+        if (pendingSwap) {
+            Text("Поменять роли спикера 1 и спикера 2?")
+            Button(onClick = {
+                session.swapSpeakerRoles()
+                pendingSwap = false
+            }) { Text("Подтвердить") }
+            OutlinedButton(onClick = { pendingSwap = false }) { Text("Отмена") }
         }
         if (state.live.status.isNotEmpty()) Text(state.live.status)
         if (state.message.isNotEmpty()) Text(state.message)
@@ -151,6 +189,19 @@ private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine):
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
 }
 
+private fun speakerTitle(speakerId: String): String = when (speakerId) {
+    "SPEAKER_1" -> "Спикер 1"
+    "SPEAKER_2" -> "Спикер 2"
+    else -> "Не определено"
+}
+
+private fun displaySpeaker(speakerId: String, role: String, mixed: Boolean): String {
+    if (mixed) return "Смешанная реплика"
+    if (role == "специалист") return "Специалист"
+    if (role == "клиент" || role == "собеседник") return "Клиент"
+    return speakerTitle(speakerId)
+}
+
 private fun displayRole(role: String): String = when (role) {
     "специалист" -> "Специалист"
     "собеседник", "клиент" -> "Клиент"
@@ -162,6 +213,15 @@ private fun roleColor(role: String, partial: Boolean): androidx.compose.ui.graph
     partial -> MaterialTheme.colorScheme.onSurfaceVariant
     role == "специалист" -> androidx.compose.ui.graphics.Color(0xFF1F4E79)
     role == "клиент" || role == "собеседник" -> androidx.compose.ui.graphics.Color(0xFF2E7D4F)
+    else -> androidx.compose.ui.graphics.Color(0xFF6B6B6B)
+}
+
+@androidx.compose.runtime.Composable
+private fun speakerColor(speakerId: String, role: String, partial: Boolean): androidx.compose.ui.graphics.Color = when {
+    partial -> MaterialTheme.colorScheme.onSurfaceVariant
+    role == "специалист" || role == "клиент" -> roleColor(role, false)
+    speakerId == "SPEAKER_1" -> androidx.compose.ui.graphics.Color(0xFF1F4E79)
+    speakerId == "SPEAKER_2" -> androidx.compose.ui.graphics.Color(0xFF2E7D4F)
     else -> androidx.compose.ui.graphics.Color(0xFF6B6B6B)
 }
 

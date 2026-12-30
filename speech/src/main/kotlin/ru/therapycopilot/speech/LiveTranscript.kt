@@ -61,7 +61,8 @@ class LiveTranscript {
                 id = "$sessionId-$finalIndex",
                 endSamples = endSamples,
                 voiceRole = TranscriptJournal.shownRole(role),
-                roleSource = "голос",
+                roleSource = "",
+                speakerId = SpeakerTracker.UNKNOWN,
             ),
         )
         finals.sortBy { it.line.atSamples }
@@ -75,6 +76,22 @@ class LiveTranscript {
         val existing = finals.firstOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex } ?: return false
         existing.line = existing.line.copy(text = clean, textVersion = existing.line.textVersion + 1)
         return true
+    }
+
+    fun assignSpeaker(id: String, speakerId: String, mixed: Boolean, voiceRole: String) {
+        val existing = finals.firstOrNull { it.line.id == id } ?: return
+        if (existing.line.speakerManual) return
+        existing.line = existing.line.copy(speakerId = speakerId, mixed = mixed, voiceRole = voiceRole)
+    }
+
+    fun replaceFinal(id: String, parts: List<TranscriptLine>) {
+        val index = finals.indexOfFirst { it.line.id == id }
+        if (index < 0 || finals[index].line.speakerManual || parts.isEmpty()) return
+        val stored = finals[index]
+        finals.removeAt(index)
+        parts.forEachIndexed { offset, line ->
+            finals.add(index + offset, stored.copy(line = line))
+        }
     }
 
     fun updateRole(sessionId: String, finalIndex: Long, role: String) {

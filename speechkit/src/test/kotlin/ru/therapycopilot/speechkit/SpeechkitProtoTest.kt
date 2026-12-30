@@ -31,6 +31,25 @@ class SpeechkitProtoTest {
         val timed = SpeechkitProto.parseResponse(eventWithWords())
         assertEquals(100L, timed.startMs)
         assertEquals(900L, timed.endMs)
+        assertTrue(timed.words.isEmpty())
+        val spoken = SpeechkitProto.parseResponse(eventWithWordText())
+        assertEquals("да", spoken.words.single().text)
+        assertEquals(100L, spoken.words.single().startMs)
+    }
+
+    private fun eventWithWordText(): ByteArray {
+        val word = ByteArrayOutputStream()
+        writeBytes(word, 1, "да".toByteArray())
+        writeVarint(word, 2, 100)
+        writeVarint(word, 3, 900)
+        val alternative = ByteArrayOutputStream()
+        writeMessage(alternative, 1, word.toByteArray())
+        writeBytes(alternative, 2, "да".toByteArray())
+        val update = ByteArrayOutputStream()
+        writeMessage(update, 1, alternative.toByteArray())
+        val response = ByteArrayOutputStream()
+        writeMessage(response, 5, update.toByteArray())
+        return response.toByteArray()
     }
 
     private fun eventWithWords(): ByteArray {
