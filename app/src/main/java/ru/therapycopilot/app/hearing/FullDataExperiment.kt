@@ -126,7 +126,8 @@ object FullDataExperiment {
         val report = buildString {
             append("источник=$source; режим=FULL_DATA; модель=${SpeechkitProto.FULL_DATA_MODEL}; ")
             append("SPEAKER_LABELING_ENABLED; длительность=${info.durationMs / 1000.0} с; статус=${result.status}; код=${result.code}; ")
-            append("время=${result.elapsedMs} мс; результатов=${result.phrases.size}; событий=${result.events}; ")
+            append("время=${result.elapsedMs} мс; результатов до обработки=${result.events}; после обработки=${result.phrases.size}; ")
+            append("события=${result.trace}; ")
             append("channel_tag до группировки=$rawTags; уникальных=${tags.size}; фрагменты=$counts; ")
             append("времена слов=${if (result.phrases.any { it.wordTimes }) "есть" else "нет"}; ")
             append("нормализованный текст=${if (result.phrases.any { it.normalized }) "есть" else "нет"}; ")

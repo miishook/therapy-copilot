@@ -130,6 +130,9 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Слов с временными метками: ${state.transcript.timedWords}")
                     Text("Голосовых отпечатков: ${state.transcript.embedCount}")
                     Text("Отображаемых реплик: ${state.transcript.shownLines}")
+                    Text("Событий после декодирования: ${state.transcript.decodedEvents}")
+                    Text("Реплик после обработки: ${state.transcript.processedLines}")
+                    Text("События: ${state.transcript.eventTrace.ifBlank { "нет данных" }}")
                     Text("Самая длинная реплика: ${state.transcript.longestLineMs} мс")
                     Text(speechkitSettingsLine())
                     if (state.transcript.experiment.report.isNotBlank()) Text(state.transcript.experiment.report)
@@ -285,6 +288,9 @@ private fun technicalReport(state: ru.therapycopilot.app.hearing.TranscriptLiveS
         "refinement_нет_реплики=${state.refinementMissed}",
         "нормализовано_сохранено=${state.normalizedSaved}",
         "нормализовано_восстановлено=${state.normalizedRestored}",
+        "событий=${state.decodedEvents}",
+        "после_обработки=${state.processedLines}",
+        "события=${state.eventTrace.ifBlank { "нет данных" }}",
         "аудио_с=${state.audioSeconds}",
         speechkitSettingsLine(),
         state.report,

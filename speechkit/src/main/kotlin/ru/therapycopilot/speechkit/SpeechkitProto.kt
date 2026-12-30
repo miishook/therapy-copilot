@@ -236,7 +236,7 @@ object SpeechkitProto {
 
     private fun parseRefinement(bytes: ByteArray): ParsedRefinement {
         val reader = ProtoReader(bytes)
-        var index = -1L
+        var index = 0L
         var text = ""
         var channelTag = ""
         while (reader.hasMore()) {
