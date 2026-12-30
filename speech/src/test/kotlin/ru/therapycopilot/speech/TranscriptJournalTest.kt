@@ -24,6 +24,9 @@ class TranscriptJournalTest {
     fun finishedQueueHasNoNextPortion() {
         val text = TranscriptJournal.add(TranscriptJournal.empty(), "chunk-0001.bin", 0, 16_000, "неясно", "да")
         assertNull(TranscriptJournal.nextChunk(listOf("chunk-0001.bin"), TranscriptJournal.parse(text).done))
+        assertEquals("собеседник", TranscriptJournal.parse(text).lines.single().role)
+        assertEquals("собеседник", TranscriptJournal.shownRole("клиент"))
+        assertEquals("специалист", TranscriptJournal.shownRole("специалист"))
         assertEquals(0, TranscriptJournal.lagSeconds(16_000, 16_000))
     }
 }

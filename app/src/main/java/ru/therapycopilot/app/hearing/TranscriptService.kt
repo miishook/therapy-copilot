@@ -72,11 +72,13 @@ class TranscriptService : Service() {
                 val print = HearingRuntime.voicePrint ?: VoicePrintStore(this).current()?.also { HearingRuntime.voicePrint = it }
                 val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
                 val previous = TranscriptJournal.parse(files.transcriptText()).lines.lastOrNull()?.role
-                val role = when {
-                    print == null -> previous ?: "собеседник"
-                    similarity == null && previous != null -> previous
-                    else -> TranscriptJournal.roleTitle(RoleClassifier.twoRoles(similarity, HearingRuntime.thresholds))
-                }
+                val role = TranscriptJournal.shownRole(
+                    when {
+                        print == null -> previous ?: "собеседник"
+                        similarity == null && previous != null -> previous
+                        else -> TranscriptJournal.roleTitle(RoleClassifier.twoRoles(similarity, HearingRuntime.thresholds))
+                    },
+                )
                 samples.fill(0f)
                 val journal = files.journalPlain()
                 val at = SessionJournal.samplesBefore(journal, next)

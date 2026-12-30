@@ -24,14 +24,14 @@ object TranscriptJournal {
         var samples = 0L
         var chunk = ""
         var at = 0L
-        var role = "неясно"
+        var role = "собеседник"
         var note = ""
         for (line in text.lineSequence()) {
             when {
                 line.startsWith("done=") -> done += line.substringAfter("done=")
                 line.startsWith("at=") -> at = line.substringAfter("at=").toLongOrNull() ?: 0L
                 line.startsWith("chunk=") -> chunk = line.substringAfter("chunk=")
-                line.startsWith("role=") -> role = line.substringAfter("role=")
+                line.startsWith("role=") -> role = shownRole(line.substringAfter("role="))
                 line.startsWith("note=") -> note = line.substringAfter("note=")
                 line.startsWith("samples=") -> samples += line.substringAfter("samples=").toLongOrNull() ?: 0L
                 line.startsWith("text=") -> {
@@ -60,4 +60,7 @@ object TranscriptJournal {
         HeardRole.INTERLOCUTOR -> "собеседник"
         HeardRole.UNCLEAR -> "собеседник"
     }
+
+    /** Session screen shows only specialist or interlocutor. */
+    fun shownRole(role: String): String = if (role == "специалист") "специалист" else "собеседник"
 }
