@@ -3,9 +3,13 @@ package ru.therapycopilot.app.hearing
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import ru.therapycopilot.speech.MeetingInfo
+import ru.therapycopilot.speech.MeetingVault
 import ru.therapycopilot.speech.SessionJournal
 import ru.therapycopilot.speech.SessionSnapshot
 import ru.therapycopilot.speech.TranscriptJournal
+import ru.therapycopilot.speech.TranscriptLine
+import ru.therapycopilot.speech.VaultCrypto
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -13,93 +17,80 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Encrypted session portions in no-backup storage. Plain audio is not written. */
-class SessionFiles(context: Context) {
-    private val root = File(context.noBackupFilesDir, "session").also { it.mkdirs() }
-    private val journalFile = File(root, "journal.bin")
-    private val transcriptLock = Any()
+/** Encrypted meeting folders in no-backup storage. A new meeting does not delete the previous one. */
+class SessionFiles(context: Context, private val pinnedId: String? = null) {
+    private val vault = MeetingVault(context.noBackupFilesDir, AndroidVaultCrypto)
+
+    init {
+        vault.migrateLegacy(File(context.noBackupFilesDir, "session"))
+    }
+
+    fun id(): String = pinnedId ?: vault.activeId().orEmpty()
+
+    private val meetingId: String get() = id()
 
     fun snapshot(): SessionSnapshot? {
-        if (!journalFile.exists()) return null
-        return runCatching { SessionJournal.parse(journalText()) }.getOrNull()
+        val journal = vault.readJournal(meetingId) ?: return null
+        return runCatching { SessionJournal.parse(journal) }.getOrNull()
     }
 
-    fun bytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    fun bytes(): Long = vault.folder(meetingId).walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-    fun start(battery: Int?) {
-        delete()
-        root.mkdirs()
-        writeJournal(SessionJournal.empty(battery))
-    }
+    fun start(battery: Int?): String = vault.startNew(battery)
+
+    fun open(id: String) = vault.setActive(id)
+
+    fun list(): List<MeetingInfo> = vault.list()
 
     fun appendChunk(pcm: ByteArray) {
         val current = journalText()
         val name = "chunk-%04d.bin".format(SessionJournal.parse(current).chunks.size + 1)
-        File(root, name).writeBytes(encrypt(pcm))
-        writeJournal(SessionJournal.addChunk(current, name, pcm.size / 2))
+        vault.writeChunk(meetingId, name, pcm)
+        vault.writeJournal(meetingId, SessionJournal.addChunk(current, name, pcm.size / 2))
     }
 
     fun addGap(reason: String) {
-        if (!journalFile.exists()) return
-        val current = journalText()
-        writeJournal(SessionJournal.addGap(current, reason, SessionJournal.parse(current).samples))
+        val current = vault.readJournal(meetingId) ?: return
+        vault.writeJournal(meetingId, SessionJournal.addGap(current, reason, SessionJournal.parse(current).samples))
     }
 
     fun finish(battery: Int?) {
-        if (!journalFile.exists()) return
-        writeJournal(SessionJournal.close(journalText(), battery))
+        val current = vault.readJournal(meetingId) ?: return
+        vault.writeJournal(meetingId, SessionJournal.close(current, battery))
     }
 
     fun reopen() {
-        if (!journalFile.exists()) return
-        writeJournal(journalText().replace("open=0", "open=1"))
+        val current = vault.readJournal(meetingId) ?: return
+        vault.writeJournal(meetingId, current.replace("open=0", "open=1"))
     }
 
-    fun journalPlain(): String = if (journalFile.exists()) journalText() else ""
+    fun journalPlain(): String = vault.readJournal(meetingId).orEmpty()
 
-    fun readChunk(name: String): ByteArray = decrypt(File(root, name).readBytes())
+    fun readChunk(name: String): ByteArray = vault.readChunk(meetingId, name)
 
-    fun transcriptText(): String = synchronized(transcriptLock) {
-        val file = File(root, "transcript.bin")
-        if (!file.exists()) return TranscriptJournal.empty()
-        return decrypt(file.readBytes()).toString(Charsets.UTF_8)
+    fun transcriptText(): String = vault.readTranscript(meetingId)
+
+    fun writeTranscript(text: String) {
+        vault.saveTranscript(meetingId, TranscriptJournal.parse(text).lines)
     }
 
-    fun writeTranscript(text: String) = synchronized(transcriptLock) {
-        File(root, "transcript.bin").writeBytes(encrypt(text.toByteArray(Charsets.UTF_8)))
-    }
-
-    /** Writes the union of the stored transcript and the new lines. A shorter copy cannot erase history. */
-    fun saveTranscript(lines: List<ru.therapycopilot.speech.TranscriptLine>) = synchronized(transcriptLock) {
-        val stored = TranscriptJournal.parse(transcriptTextUnlocked()).lines
-        val merged = TranscriptJournal.mergeKeeping(stored, lines)
-        File(root, "transcript.bin").writeBytes(encrypt(TranscriptJournal.writeAll(merged).toByteArray(Charsets.UTF_8)))
-        merged
-    }
-
-    private fun transcriptTextUnlocked(): String {
-        val file = File(root, "transcript.bin")
-        if (!file.exists()) return TranscriptJournal.empty()
-        return decrypt(file.readBytes()).toString(Charsets.UTF_8)
-    }
+    fun saveTranscript(lines: List<TranscriptLine>) = vault.saveTranscript(meetingId, lines)
 
     fun delete() {
-        root.listFiles()?.forEach { it.delete() }
+        if (meetingId.isNotBlank()) vault.delete(meetingId)
     }
 
-    private fun journalText(): String = decrypt(journalFile.readBytes()).toString(Charsets.UTF_8)
+    private fun journalText(): String = vault.readJournal(meetingId) ?: SessionJournal.empty(null)
+}
 
-    private fun writeJournal(text: String) {
-        journalFile.writeBytes(encrypt(text.toByteArray(Charsets.UTF_8)))
-    }
-
-    private fun encrypt(plain: ByteArray): ByteArray {
+private object AndroidVaultCrypto : VaultCrypto {
+    override fun seal(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         return cipher.iv + cipher.doFinal(plain)
     }
 
-    private fun decrypt(blob: ByteArray): ByteArray {
+    override fun open(blob: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
         return cipher.doFinal(blob.copyOfRange(12, blob.size))
@@ -118,9 +109,7 @@ class SessionFiles(context: Context) {
         return generator.generateKey()
     }
 
-    private companion object {
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "therapy_session"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-    }
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val ALIAS = "therapy_session"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
 }

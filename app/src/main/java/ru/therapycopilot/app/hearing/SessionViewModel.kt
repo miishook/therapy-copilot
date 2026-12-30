@@ -17,6 +17,8 @@ data class SessionUiState(
     val openSession: Boolean = false,
     val message: String = "",
     val speechTokens: Int = 0,
+    val meetings: List<ru.therapycopilot.speech.MeetingInfo> = emptyList(),
+    val meetingId: String = "",
 )
 
 class SessionViewModel(application: Application) : AndroidViewModel(application) {
@@ -57,6 +59,8 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             openSession = snap?.open == true,
             live = SessionRuntime.state.value,
             speechTokens = CloudSpeechRuntime.state.value.speechTokens,
+            meetings = files.list(),
+            meetingId = files.id(),
         )
         if (snap != null && snap.chunks.isNotEmpty()) {
             ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), TranscriptService::class.java))
@@ -213,6 +217,13 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         }
         val saved = files.saveTranscript(lines)
         TranscriptRuntime.update { it.copy(lines = saved.filter { line -> line.text.isNotBlank() }) }
+    }
+
+    fun openMeeting(id: String) {
+        if (SessionRuntime.state.value.recording) return
+        files.open(id)
+        TranscriptRuntime.update { TranscriptLiveState() }
+        refresh()
     }
 
     fun delete() {

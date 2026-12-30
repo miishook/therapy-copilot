@@ -47,7 +47,7 @@ class TranscriptService : Service() {
             stopSelf()
             return
         }
-        val files = SessionFiles(this)
+        val files = SessionFiles(this, SessionFiles(this).id())
         var engine: SherpaEngine? = null
         try {
             while (running) {

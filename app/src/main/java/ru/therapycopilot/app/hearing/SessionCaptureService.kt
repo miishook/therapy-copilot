@@ -82,6 +82,7 @@ class SessionCaptureService : Service() {
         } else {
             files.start(battery)
         }
+        val bound = SessionFiles(this, SessionFiles(this).id())
         running = true
         userStop = false
         pausedReason = null
@@ -91,9 +92,10 @@ class SessionCaptureService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
             .also { it.acquire(100 * 60 * 1000L) }
-        publish(files, "Идёт запись сессии. Можно погасить экран.")
+        publish(bound, "Идёт запись сессии. Можно погасить экран.")
+        stopService(Intent(this, TranscriptService::class.java))
         ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
-        worker = thread(name = "session-capture") { loop(files) }
+        worker = thread(name = "session-capture") { loop(bound) }
     }
 
     private fun loop(files: SessionFiles) {

@@ -66,6 +66,14 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
         if (state.openSession && !state.live.recording) {
             Text("Есть незавершённая запись. Её можно продолжить или удалить.")
         }
+        if (!state.live.recording && state.meetings.size > 1) {
+            Text("Сохранённые встречи")
+            state.meetings.forEach { meeting ->
+                OutlinedButton(onClick = { session.openMeeting(meeting.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${meeting.id}: ${meeting.samples / 16_000} с, реплик ${meeting.lines}")
+                }
+            }
+        }
         Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Записано: ${state.live.seconds / 60} мин ${state.live.seconds % 60} с.", style = MaterialTheme.typography.titleMedium)
