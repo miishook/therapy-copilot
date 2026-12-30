@@ -11,10 +11,12 @@ data class ExperimentLine(
     val speaker: String,
     val time: String,
     val text: String,
+    val channelTag: String = "",
 )
 
 data class ExperimentState(
     val confirm: Boolean = false,
+    val confirmFixture: Boolean = false,
     val running: Boolean = false,
     val showSpeakers: Boolean = false,
     val lines: List<ExperimentLine> = emptyList(),
@@ -36,18 +38,44 @@ object ExperimentRuntime {
 object FullDataExperiment {
     @Volatile private var running = false
 
-    fun request(context: Context) {
+    fun request(context: Context) = start(context, fixture = false)
+
+    fun requestFixture(context: Context) = start(context, fixture = true)
+
+    private fun start(context: Context, fixture: Boolean) {
         if (running) return
         running = true
-        ExperimentRuntime.update { it.copy(confirm = false, running = true, status = "Отправляю сохранённый фрагмент в Yandex SpeechKit FULL_DATA…") }
+        ExperimentRuntime.update {
+            it.copy(
+                confirm = false,
+                confirmFixture = false,
+                running = true,
+                status = if (fixture) "Отправляю тестовый WAV в Yandex SpeechKit FULL_DATA…" else "Отправляю сохранённый фрагмент в Yandex SpeechKit FULL_DATA…",
+            )
+        }
         Thread({
             try {
-                run(context.applicationContext)
+                if (fixture) runFixture(context.applicationContext) else run(context.applicationContext)
             } finally {
                 running = false
                 ExperimentRuntime.update { it.copy(running = false) }
             }
         }, "session-fulldata").start()
+    }
+
+    private fun runFixture(context: Context) {
+        val key = RecognitionSettings(context).yandexKeys.readKey()
+        if (key.isNullOrBlank()) {
+            fail("Нет API-ключа Yandex SpeechKit.", "NO_KEY")
+            return
+        }
+        val wav = context.assets.open("diarization/aba.wav").use { it.readBytes() }
+        val info = PcmWav.inspect(wav)
+        if (!info.riff || !info.pcm || info.channels != 1 || info.sampleRate != 16_000 || info.bits != 16) {
+            fail("Тестовый WAV собран неверно.", "WAV")
+            return
+        }
+        publish(FullDataRecognizer.recognize(key, wav), info, gaps = 0, source = "тестовый WAV А-Б-А")
     }
 
     private fun run(context: Context) {
@@ -75,29 +103,34 @@ object FullDataExperiment {
         val result = FullDataRecognizer.recognize(key, wav)
         wav.fill(0)
         audio.pcm.fill(0)
+        publish(result, info, audio.gaps, "SessionFiles")
+    }
+
+    private fun publish(result: ru.therapycopilot.speechkit.FullDataResult, info: ru.therapycopilot.speechkit.WavInfo, gaps: Int, source: String) {
         if (!result.ok) {
             fail(result.status, result.code, info.durationMs, result.elapsedMs, result.events)
             return
         }
+        val rawTags = result.phrases.joinToString(",") { it.channelTag.ifBlank { "пусто" } }
         val tags = FullDataSpeakers.uniqueTags(result.phrases)
         val lines = ArrayList<ExperimentLine>()
         for (phrase in result.phrases) {
             val speaker = FullDataSpeakers.speakerTitle(phrase.channelTag, tags)
             for (paragraph in FullDataSpeakers.paragraphs(phrase.text)) {
-                lines += ExperimentLine(speaker, clock(phrase.startMs), paragraph)
+                lines += ExperimentLine(speaker, clock(phrase.startMs), paragraph, phrase.channelTag.ifBlank { "пусто" })
             }
         }
         val counts = tags.joinToString(", ") { tag ->
             "${FullDataSpeakers.speakerTitle(tag, tags)}: ${result.phrases.count { it.channelTag == tag }}"
         }.ifBlank { "меток нет" }
         val report = buildString {
-            append("режим=FULL_DATA; модель=${SpeechkitProto.FULL_DATA_MODEL}; ")
-            append("длительность=${info.durationMs / 1000} с; статус=${result.status}; код=${result.code}; ")
+            append("источник=$source; режим=FULL_DATA; модель=${SpeechkitProto.FULL_DATA_MODEL}; ")
+            append("SPEAKER_LABELING_ENABLED; длительность=${info.durationMs / 1000.0} с; статус=${result.status}; код=${result.code}; ")
             append("время=${result.elapsedMs} мс; результатов=${result.phrases.size}; событий=${result.events}; ")
-            append("уникальных channel_tag=${tags.size}; фрагменты=$counts; ")
+            append("channel_tag до группировки=$rawTags; уникальных=${tags.size}; фрагменты=$counts; ")
             append("времена слов=${if (result.phrases.any { it.wordTimes }) "есть" else "нет"}; ")
             append("нормализованный текст=${if (result.phrases.any { it.normalized }) "есть" else "нет"}; ")
-            append("разрывы записи=${audio.gaps}; каналы=${info.channels}; частота=${info.sampleRate}")
+            append("разрывы записи=$gaps; каналы=${info.channels}; частота=${info.sampleRate}")
         }
         ExperimentRuntime.update {
             it.copy(
