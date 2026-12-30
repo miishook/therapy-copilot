@@ -55,6 +55,9 @@ data class TranscriptLiveState(
     val normalizedSaved: Int = 0,
     val normalizedRestored: Int = 0,
     val liveSession: Boolean = false,
+    val decodedEvents: Int = 0,
+    val processedLines: Int = 0,
+    val eventTrace: String = "",
 )
 
 object TranscriptRuntime {

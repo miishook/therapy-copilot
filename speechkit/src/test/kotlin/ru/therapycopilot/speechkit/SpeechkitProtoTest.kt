@@ -53,6 +53,41 @@ class SpeechkitProtoTest {
     }
 
     @Test
+    fun missingZeroFinalIndexStillRefinesFirstUtterance() {
+        val parsed = SpeechkitProto.parseResponse(refinementWithoutIndex("Привет."))
+        assertEquals(EventKind.FINAL_REFINEMENT, parsed.kind)
+        assertEquals(0L, parsed.finalIndex)
+        assertEquals("Привет.", parsed.text)
+        val live = ru.therapycopilot.speech.LiveTranscript()
+        live.showFinal("s1", 0, 0, 16_000, "неясно", "привет")
+        live.showFinal("s1", 1, 16_000, 32_000, "неясно", "вторая")
+        assertTrue(live.refine("s1", parsed.finalIndex, parsed.text))
+        assertEquals("Привет.", live.finals()[0].text)
+        assertEquals("вторая", live.finals()[1].text)
+        live.restore(live.finals(), 32_000)
+        assertTrue(live.refine("s1", 0, "Привет."))
+        live.showFinal("s2", 0, 32_000, 48_000, "неясно", "новый поток")
+        assertTrue(live.refine("s2", 0, "Новый поток."))
+        assertEquals("Привет.", live.finals().first { it.id.startsWith("s1-0") }.text)
+        assertEquals("Новый поток.", live.finals().last().text)
+    }
+
+    @Test
+    fun sameFinalIndexKeepsDifferentSpeakersAndDropsExactRepeat() {
+        val phrases = FullDataRecognizer.phrases(
+            listOf(
+                SpeechkitEvent(EventKind.FINAL, "один", 0, 400, 0, AudioCursors(), channelTag = "0"),
+                SpeechkitEvent(EventKind.FINAL, "два", 500, 900, 0, AudioCursors(), channelTag = "1"),
+                SpeechkitEvent(EventKind.FINAL, "один", 0, 400, 0, AudioCursors(), channelTag = "0"),
+                SpeechkitEvent(EventKind.FINAL_REFINEMENT, "Один.", 0, 0, 0, AudioCursors(), channelTag = "0"),
+            ),
+        )
+        assertEquals(2, phrases.size)
+        assertEquals("Один.", phrases.first { it.channelTag == "0" }.text)
+        assertEquals("два", phrases.first { it.channelTag == "1" }.text)
+    }
+
+    @Test
     fun oneAndTwoChannelTagsStaySeparate() {
         val phrases = FullDataRecognizer.phrases(
             listOf(
@@ -190,6 +225,18 @@ class SpeechkitProtoTest {
         val response = ByteArrayOutputStream()
         writeMessage(response, 2, cursors.toByteArray())
         writeMessage(response, field, update.toByteArray())
+        return response.toByteArray()
+    }
+
+    private fun refinementWithoutIndex(text: String): ByteArray {
+        val alternative = ByteArrayOutputStream()
+        writeBytes(alternative, 2, text.toByteArray())
+        val update = ByteArrayOutputStream()
+        writeMessage(update, 1, alternative.toByteArray())
+        val refinement = ByteArrayOutputStream()
+        writeMessage(refinement, 2, update.toByteArray())
+        val response = ByteArrayOutputStream()
+        writeMessage(response, 7, refinement.toByteArray())
         return response.toByteArray()
     }
 

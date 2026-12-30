@@ -55,6 +55,8 @@ class YandexTranscriptRunner(private val context: Context) {
     private var displayLagMs = -1
     private var refinementApplied = 0
     private var refinementMissed = 0
+    private val eventTrace = ArrayList<String>()
+    private var decodedEvents = 0
 
     fun run(stillRunning: () -> Boolean) {
         val settings = RecognitionSettings(context)
@@ -293,14 +295,13 @@ class YandexTranscriptRunner(private val context: Context) {
             val event = incoming.event
             receivedMs = event.cursors.receivedDataMs
             partialMs = event.cursors.partialTimeMs
+            rememberEvent(event)
             when (event.kind) {
                 EventKind.PARTIAL -> {
                     partialCount += 1
                     if (event.text.isBlank()) continue
                     if (speechStartedNanos == 0L) speechStartedNanos = System.nanoTime()
-                    if (firstPartialMs == null && speechStartedNanos > 0L) {
-                        firstPartialMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
-                    }
+                    firstPartialMs = -1
                     val at = sessionOriginSample + event.startMs * 16
                     live.showPartial(at, event.text)
                     partialShownNanos = System.nanoTime()
@@ -334,10 +335,12 @@ class YandexTranscriptRunner(private val context: Context) {
                     refinementCount += 1
                     if (live.refine(incoming.sessionId, event.finalIndex, event.text)) {
                         refinementApplied += 1
+                if (eventTrace.isNotEmpty()) eventTrace[eventTrace.lastIndex] = eventTrace.last() + ":applied"
                         persist(files)
                         publish(TranscriptRuntime.state.value.status.ifBlank { "Yandex SpeechKit слушает поток." }, "активно")
                     } else {
                         refinementMissed += 1
+                        if (eventTrace.isNotEmpty()) eventTrace[eventTrace.lastIndex] = eventTrace.last() + ":missed"
                     }
                 }
                 EventKind.STATUS, EventKind.OTHER -> Unit
@@ -462,8 +465,16 @@ class YandexTranscriptRunner(private val context: Context) {
                 refinementMissed = refinementMissed,
                 normalizedSaved = normalizedSaved,
                 liveSession = true,
+                decodedEvents = decodedEvents,
+                processedLines = live.finals().count { it.text.isNotBlank() },
+                eventTrace = eventTrace.takeLast(12).joinToString(" | "),
             )
         }
+    }
+
+    private fun rememberEvent(event: SpeechkitEvent) {
+        decodedEvents += 1
+        eventTrace += "$decodedEvents:${event.kind}:idx=${event.finalIndex}:tag=${event.channelTag.ifBlank { "-" }}:${event.startMs}-${event.endMs}:chars=${event.text.length}"
     }
 
     private fun report(lag: Int): String {

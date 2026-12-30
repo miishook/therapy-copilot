@@ -12,6 +12,7 @@ data class FullDataResult(
     val phrases: List<SpeakerPhrase>,
     val events: Int,
     val elapsedMs: Int,
+    val trace: String = "",
 )
 
 /** Sends a finished WAV once. Does not use REAL_TIME and does not call GigaChat. */
@@ -46,41 +47,47 @@ object FullDataRecognizer {
             call.finish()
             if (!done.await(180, TimeUnit.SECONDS)) {
                 call.finish()
-                return FullDataResult(false, "Yandex SpeechKit не вернул результат FULL_DATA вовремя.", "DEADLINE", emptyList(), events.size, elapsed(started))
+                return FullDataResult(false, "Yandex SpeechKit не вернул результат FULL_DATA вовремя.", "DEADLINE", emptyList(), events.size, elapsed(started), trace(events.toList()))
             }
             val status = closed ?: Status.UNKNOWN
             if (!status.isOk) {
                 val mapped = speechkitStatusMessage(status.code, status.description)
-                return FullDataResult(false, mapped.userMessage, status.code.name, emptyList(), events.size, elapsed(started))
+                return FullDataResult(false, mapped.userMessage, status.code.name, emptyList(), events.size, elapsed(started), trace(events.toList()))
             }
-            FullDataResult(true, "OK", "OK", phrases(events.toList()), events.size, elapsed(started))
+            val decoded = events.toList()
+            FullDataResult(true, "OK", "OK", phrases(decoded), decoded.size, elapsed(started), trace(decoded))
         } catch (error: Exception) {
             val status = Status.fromThrowable(error)
             val mapped = speechkitStatusMessage(status.code, status.description)
-            FullDataResult(false, mapped.userMessage, status.code.name, emptyList(), events.size, elapsed(started))
+            FullDataResult(false, mapped.userMessage, status.code.name, emptyList(), events.size, elapsed(started), trace(events.toList()))
         } finally {
             grpc.shutdown()
         }
     }
 
     fun phrases(events: List<SpeechkitEvent>): List<SpeakerPhrase> {
-        val finals = LinkedHashMap<Long, SpeakerPhrase>()
+        val finals = LinkedHashMap<String, SpeakerPhrase>()
         for (event in events) {
             when (event.kind) {
                 EventKind.FINAL -> if (event.text.isNotBlank()) {
-                    finals[event.finalIndex] = SpeakerPhrase(
+                    val key = phraseKey(event.finalIndex, event.channelTag, event.startMs)
+                    val previous = finals[key]
+                    finals[key] = SpeakerPhrase(
                         event.channelTag,
                         event.startMs,
                         event.endMs,
-                        event.text.trim(),
-                        normalized = false,
-                        wordTimes = event.words.isNotEmpty(),
+                        if (previous?.normalized == true) previous.text else event.text.trim(),
+                        normalized = previous?.normalized == true,
+                        wordTimes = event.words.isNotEmpty() || previous?.wordTimes == true,
                     )
                 }
                 EventKind.FINAL_REFINEMENT -> {
-                    val previous = finals[event.finalIndex] ?: continue
+                    val key = finals.keys.lastOrNull { it.startsWith("${event.finalIndex}|${event.channelTag}|") }
+                        ?: finals.keys.lastOrNull { it.startsWith("${event.finalIndex}|") }
+                        ?: continue
+                    val previous = finals[key] ?: continue
                     if (event.text.isNotBlank()) {
-                        finals[event.finalIndex] = previous.copy(
+                        finals[key] = previous.copy(
                             text = event.text.trim(),
                             normalized = true,
                             channelTag = previous.channelTag.ifBlank { event.channelTag },
@@ -92,6 +99,13 @@ object FullDataRecognizer {
         }
         return finals.values.toList()
     }
+
+    fun trace(events: List<SpeechkitEvent>): String = events.mapIndexed { index, event ->
+        val applied = event.kind == EventKind.FINAL_REFINEMENT
+        "${index + 1}:${event.kind}:idx=${event.finalIndex}:tag=${event.channelTag.ifBlank { "-" }}:${event.startMs}-${event.endMs}:chars=${event.text.length}:norm=$applied"
+    }.joinToString(" | ")
+
+    private fun phraseKey(finalIndex: Long, channelTag: String, startMs: Long) = "$finalIndex|$channelTag|$startMs"
 
     private fun elapsed(started: Long): Int = ((System.nanoTime() - started) / 1_000_000L).toInt()
 }
