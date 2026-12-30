@@ -76,41 +76,29 @@ class CloudSpeechTest {
     }
 
     @Test
-    fun cloudTextIsUsedAndFailuresFallBack() {
-        var calls = 0
-        val r = SpeechRecognizer({ "local" }, { _, _ ->
-            calls++
-            if (calls == 2) throw CloudSpeechException("нет сети") else CloudText("cloud $calls", 10)
-        }, { false })
+    fun phoneTextIsUsedForEveryPiece() {
+        val r = SpeechRecognizer({ "телефон" }, { false })
         val out = List(3) { r.recognize(speech(32_000)) }
-        assertEquals(listOf("cloud 1", "local", "cloud 3"), out.map { it.text })
-        assertEquals(listOf(false, true, false), out.map { it.onPhone })
-        assertEquals(10, out[0].tokens)
+        assertEquals(listOf("телефон", "телефон", "телефон"), out.map { it.text })
+        assertEquals(listOf(true, true, true), out.map { it.onPhone })
+        assertEquals(listOf(null, null, null), out.map { it.tokens })
     }
 
     @Test
-    fun shortPieceIsSentAsTwoSeconds() {
-        var size = 0
-        val r = SpeechRecognizer({ "l" }, { wav, _ -> size = wav.size; CloudText("c", 1) }, { false })
-        r.recognize(speech(8_000))
-        assertEquals(44 + 64_000, size)
+    fun cancelledPieceIsNotRecognized() {
+        var calls = 0
+        val r = SpeechRecognizer({ calls++; "телефон" }, { false })
+        assertEquals("", r.recognize(speech(32_000)) { true }.text)
+        assertEquals(0, calls)
     }
 
     @Test
-    fun slowCloudFallsBackAfterTimeout() {
-        val r = SpeechRecognizer({ "local" }, { _, _ -> Thread.sleep(3_000); CloudText("late", 1) }, { false }, timeoutMs = 200)
-        val started = System.currentTimeMillis()
-        assertEquals(Recognized("local", SpeechRecognizer.TIMEOUT), r.recognize(speech(32_000)))
-        assertTrue(System.currentTimeMillis() - started < 2_000)
-    }
-
-    @Test
-    fun safetyStopsFurtherSending() {
-        var sent = 0
-        val r = SpeechRecognizer({ "ok" }, { _, _ -> sent++; CloudText("опасно", 1) }, { it.contains("опасно") })
-        r.recognize(speech(32_000))
-        assertEquals(SpeechRecognizer.SAFETY, r.recognize(speech(32_000)).fallback)
-        assertEquals(1, sent)
+    fun safetyMarksTheRecognizerAndKeepsPhoneText() {
+        val r = SpeechRecognizer({ "опасно" }, { it.contains("опасно") })
+        val first = r.recognize(speech(32_000))
+        assertEquals("опасно", first.text)
+        assertTrue(r.safetyLocked)
+        assertEquals("опасно", r.recognize(speech(32_000)).text)
     }
 
     @Test

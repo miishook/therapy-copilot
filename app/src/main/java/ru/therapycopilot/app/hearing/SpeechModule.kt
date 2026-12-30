@@ -1,6 +1,5 @@
 package ru.therapycopilot.app.hearing
 
-import android.content.Context
 import android.os.SystemClock
 import ru.therapycopilot.audio.SoundCheckBuffer
 import ru.therapycopilot.hint.safety.SafetyDetector
@@ -17,19 +16,10 @@ import kotlin.concurrent.thread
 
 /** The only entry point from sound to text in Lab. */
 object SpeechModule {
-    fun recognizer(context: Context, engine: SherpaEngine): SpeechRecognizer {
-        val cloud = CloudSpeechRuntime.get(context)
+    fun recognizer(engine: SherpaEngine): SpeechRecognizer {
         return SpeechRecognizer(
             local = engine::transcribe,
-            cloud = cloud::transcribe,
             unsafe = SafetyDetector::matches,
-            unavailable = {
-                when {
-                    cloud.safetyLocked() -> SpeechRecognizer.SAFETY
-                    !cloud.hasKey() -> "Нет ключа GigaChat."
-                    else -> null
-                }
-            },
         )
     }
 
@@ -79,22 +69,16 @@ object SpeechModule {
         return total
     }
 
-    fun note(delayMs: Long, tokens: Int?, fallback: String): String {
-        val delay = "%.1f с".format(delayMs / 1000.0)
-        return if (fallback.isNotEmpty()) "$delay · распознано на телефоне. $fallback"
-        else delay + (tokens?.let { " · $it ток." } ?: "")
-    }
+    fun note(delayMs: Long): String = "%.1f с".format(delayMs / 1000.0)
 }
 
 /** Live Lab capture: cuts on the capture thread and recognizes in order on its own thread. */
 class LiveSpeech(
-    context: Context,
     private val engine: SherpaEngine,
     private val mode: CaptureMode,
     keepContext: Boolean,
 ) {
-    private val recognizer = SpeechModule.recognizer(context, engine)
-    private val cloud = CloudSpeechRuntime.get(context)
+    private val recognizer = SpeechModule.recognizer(engine)
     private val ring = AudioRing()
     private val queue = LinkedBlockingQueue<SpeechPiece>()
     private val bySpeaker = mode != CaptureMode.ENROLL
@@ -107,9 +91,6 @@ class LiveSpeech(
     val enrollAudio = ArrayList<Float>()
     var speechSamples = 0
         private set
-
-    @Volatile
-    private var stopping = false
 
     private val worker: Thread
 
@@ -142,9 +123,8 @@ class LiveSpeech(
         }
     }
 
-    /** Stopping must not block the main thread, so leftovers go to GigaAM. */
+    /** Stopping still recognizes leftovers on the phone, in order. */
     fun finish() {
-        stopping = true
         engine.vad.flush()
         drain()
         cutter.flush()
@@ -160,11 +140,7 @@ class LiveSpeech(
             val piece = queue.take()
             if (piece === end) return
             try {
-                val result = if (stopping) {
-                    Recognized(recognizer.recognizeOnPhone(piece.samples), SpeechRecognizer.STOPPED)
-                } else {
-                    recognizer.recognize(piece.samples) { stopping }
-                }
+                val result = recognizer.recognize(piece.samples)
                 HearingRuntime.speechSafetyLocked = recognizer.safetyLocked
                 publish(nextId++, piece, result)
             } catch (_: Exception) {
@@ -191,12 +167,11 @@ class LiveSpeech(
         val role = if (mode == CaptureMode.ENROLL) HeardRole.SPECIALIST
         else RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
         val utterance = LiveUtterance(id, role, result.text.ifBlank { "…" }, duration, latency, similarity, result.fallback, result.tokens)
-        val warning = cloud.warning()
         HearingRuntime.update { current ->
             current.copy(
                 utterances = (current.utterances + utterance).takeLast(12),
                 segments = current.segments + HeardSegment(role, result.text, duration, latency, similarity),
-                status = "Идёт запись. Последняя реплика готова за $latency мс. $warning".trim(),
+                status = "Идёт запись. Последняя реплика готова за $latency мс.",
             )
         }
     }

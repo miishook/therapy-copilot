@@ -69,7 +69,7 @@ fun SoundCheckScreen(check: SoundCheckViewModel, hearing: HearingViewModel, onBa
     OutlinedButton(onClick = onBack) { Text("Назад") }
     Text("Проверка звука", style = MaterialTheme.typography.headlineSmall)
     Text("Приложение запишет 20 секунд так же, как для распознавания, и сразу проиграет запись. Звук хранится только в памяти и стирается при выходе с экрана.")
-    Text("После воспроизведения GigaChat распознает запись.")
+    Text("После воспроизведения запись распознает телефон.")
     RecognitionStatus()
     if (busy) {
         Button(onClick = check::stop) { Text("Остановить") }
