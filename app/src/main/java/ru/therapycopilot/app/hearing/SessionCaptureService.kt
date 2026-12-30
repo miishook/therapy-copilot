@@ -1,0 +1,252 @@
+package ru.therapycopilot.app.hearing
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.BatteryManager
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import ru.therapycopilot.audio.AndroidInputTypes
+import ru.therapycopilot.audio.InputPolicy
+import ru.therapycopilot.speech.SessionJournal
+import java.io.ByteArrayOutputStream
+import kotlin.concurrent.thread
+
+/** Records a session to encrypted portions. Recognition is not started here. */
+class SessionCaptureService : Service() {
+    private var worker: Thread? = null
+    @Volatile private var running = false
+    @Volatile private var pausedReason: String? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var selectedInputId = -1
+    private var selectedInputType = AndroidInputTypes.BUILTIN_MIC
+    private var selectedInputName = ""
+    private var modeListener: AudioManager.OnModeChangedListener? = null
+    @Volatile private var userStop = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            userStop = true
+            stopCapture(finish = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        selectedInputId = intent?.getIntExtra(EXTRA_INPUT_ID, -1) ?: -1
+        selectedInputType = intent?.getIntExtra(EXTRA_INPUT_TYPE, AndroidInputTypes.BUILTIN_MIC) ?: AndroidInputTypes.BUILTIN_MIC
+        selectedInputName = intent?.getStringExtra(EXTRA_INPUT_NAME).orEmpty()
+        val resume = intent?.getBooleanExtra(EXTRA_RESUME, false) == true
+        startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (!running) startCapture(resume)
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        stopCapture(finish = false)
+        super.onDestroy()
+    }
+
+    private fun startCapture(resume: Boolean) {
+        val files = SessionFiles(this)
+        val battery = battery()
+        if (resume) {
+            files.reopen()
+            files.addGap("продолжение после остановки")
+        } else {
+            files.start(battery)
+        }
+        running = true
+        userStop = false
+        pausedReason = null
+        watchCalls()
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
+            .also { it.acquire(100 * 60 * 1000L) }
+        publish(files, "Идёт запись сессии. Можно погасить экран.")
+        worker = thread(name = "session-capture") { loop(files) }
+    }
+
+    private fun loop(files: SessionFiles) {
+        val pending = ByteArrayOutputStream()
+        var record: AudioRecord? = null
+        try {
+            while (running) {
+                val snap = files.snapshot() ?: break
+                if (snap.samples >= SessionJournal.MAX_SAMPLES) break
+                val reason = pauseReason(record)
+                if (reason != null) {
+                    if (pausedReason == null) {
+                        flush(files, pending)
+                        files.addGap(reason)
+                        pausedReason = reason
+                        publish(files, "Пауза: $reason.")
+                    }
+                    record = close(record)
+                    Thread.sleep(400)
+                    continue
+                }
+                if (pausedReason != null) {
+                    pausedReason = null
+                    publish(files, "Запись продолжается.")
+                }
+                if (record == null) {
+                    record = openRecorder()
+                    if (record.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Микрофон не открылся")
+                    record.startRecording()
+                }
+                val buffer = ShortArray(512)
+                val read = record.read(buffer, 0, buffer.size)
+                if (read < 0) {
+                    pausedReason = null
+                    files.addGap("микрофон пропал")
+                    record = close(record)
+                    publish(files, "Пауза: микрофон пропал.")
+                    continue
+                }
+                if (read == 0) continue
+                val room = SessionJournal.room(snap.samples + pending.size() / 2)
+                val take = minOf(read, room)
+                for (i in 0 until take) {
+                    val value = buffer[i].toInt()
+                    pending.write(value and 0xff)
+                    pending.write(value shr 8)
+                }
+                buffer.fill(0)
+                if (pending.size() >= SessionJournal.PORTION_SAMPLES * 2) flush(files, pending)
+                publish(files, SessionRuntime.state.value.status.ifBlank { "Идёт запись сессии." })
+                if (take < read || snap.samples + pending.size() / 2 >= SessionJournal.MAX_SAMPLES) break
+            }
+            flush(files, pending)
+            if ((files.snapshot()?.samples ?: 0L) >= SessionJournal.MAX_SAMPLES) userStop = true
+            if (userStop) files.finish(battery())
+            publish(files, if (userStop) "Запись сессии сохранена." else "Запись прервана. Её можно продолжить.")
+        } catch (error: Exception) {
+            flush(files, pending)
+            publish(files, error.message ?: "Запись остановилась.")
+        } finally {
+            close(record)
+            pending.reset()
+            running = false
+            SessionRuntime.update { it.copy(recording = false, paused = false) }
+        }
+    }
+
+    private fun pauseReason(record: AudioRecord?): String? {
+        val mode = getSystemService(AudioManager::class.java).mode
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) {
+            return "звонок"
+        }
+        if (InputPolicy.external(selectedInputType)) {
+            val present = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_INPUTS)
+                .any { it.id == selectedInputId }
+            if (!present) return "микрофон пропал"
+        }
+        if (record != null && record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return "микрофон пропал"
+        return null
+    }
+
+    private fun flush(files: SessionFiles, pending: ByteArrayOutputStream) {
+        if (pending.size() < 2) return
+        val pcm = pending.toByteArray()
+        pending.reset()
+        files.appendChunk(pcm)
+        pcm.fill(0)
+    }
+
+    private fun publish(files: SessionFiles, status: String) {
+        val snap = files.snapshot()
+        SessionRuntime.update {
+            it.copy(
+                recording = running,
+                paused = pausedReason != null,
+                status = status,
+                seconds = ((snap?.samples ?: 0L) / 16_000L).toInt(),
+                bytes = files.bytes(),
+                battery = battery(),
+                gaps = snap?.gaps?.size ?: 0,
+                restored = snap?.open == true && !running,
+            )
+        }
+    }
+
+    private fun battery(): Int? {
+        val manager = getSystemService(BatteryManager::class.java)
+        val value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return value.takeIf { it in 0..100 }
+    }
+
+    private fun watchCalls() {
+        val manager = getSystemService(AudioManager::class.java)
+        val listener = AudioManager.OnModeChangedListener { }
+        modeListener = listener
+        manager.addOnModeChangedListener(mainExecutor, listener)
+    }
+
+    private fun openRecorder(): AudioRecord {
+        val manager = getSystemService(AudioManager::class.java)
+        MediaRouteKeeper.keepMediaPlayback(manager)
+        val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            16_000,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(min, 16_000 * 2),
+        )
+        val device = manager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == selectedInputId }
+            ?: manager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        if (device != null) record.preferredDevice = device
+        return record
+    }
+
+    private fun close(record: AudioRecord?): AudioRecord? {
+        runCatching { record?.stop() }
+        record?.release()
+        return null
+    }
+
+    private fun stopCapture(finish: Boolean) {
+        running = false
+        worker?.join(15_000)
+        worker = null
+        modeListener?.let { getSystemService(AudioManager::class.java).removeOnModeChangedListener(it) }
+        modeListener = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        if (finish) {
+            val files = SessionFiles(this)
+            if (files.snapshot()?.open == true) files.finish(battery())
+        }
+    }
+
+    private fun notification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Запись сессии", NotificationManager.IMPORTANCE_LOW))
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Идёт запись сессии")
+            .setContentText("Звук хранится на телефоне в зашифрованном виде.")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        const val ACTION_STOP = "ru.therapycopilot.app.STOP_SESSION"
+        const val EXTRA_INPUT_ID = "input_id"
+        const val EXTRA_INPUT_TYPE = "input_type"
+        const val EXTRA_INPUT_NAME = "input_name"
+        const val EXTRA_RESUME = "resume"
+        private const val CHANNEL_ID = "session"
+        private const val NOTIFICATION_ID = 18
+    }
+}
