@@ -1,0 +1,134 @@
+package ru.therapycopilot.app.hearing
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import ru.therapycopilot.speech.RoleClassifier
+import ru.therapycopilot.speech.SessionJournal
+import ru.therapycopilot.speech.TranscriptJournal
+import kotlin.concurrent.thread
+
+/** Transcribes finished encrypted portions on the phone. Network is not used. */
+class TranscriptService : Service() {
+    @Volatile private var running = false
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification())
+        }
+        if (!running) {
+            running = true
+            worker = thread(name = "session-transcript") { loop() }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        worker?.join(5_000)
+        super.onDestroy()
+    }
+
+    private fun loop() {
+        val files = SessionFiles(this)
+        var engine: SherpaEngine? = null
+        try {
+            while (running) {
+                val session = files.snapshot()
+                if (session == null) break
+                val transcript = TranscriptJournal.parse(files.transcriptText())
+                val next = TranscriptJournal.nextChunk(session.chunks, transcript.done)
+                publish(files, if (next == null) "Расшифровка не отстаёт." else "Расшифровываю запись…")
+                if (next == null) {
+                    if (!session.open) break
+                    Thread.sleep(500)
+                    continue
+                }
+                val root = ModelStore(this).readyRoot()
+                if (root == null) {
+                    publish(files, "Модели слуха не готовы, расшифровка ждёт.")
+                    Thread.sleep(1_000)
+                    continue
+                }
+                if (engine == null) engine = SherpaEngine(root)
+                val pcm = files.readChunk(next)
+                val samples = floats(pcm)
+                pcm.fill(0)
+                val text = engine.transcribe(samples)
+                val duration = samples.size / 16_000f
+                val embedding = engine.embedding(samples)
+                val print = HearingRuntime.voicePrint
+                val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
+                val role = TranscriptJournal.roleTitle(
+                    RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds),
+                )
+                samples.fill(0f)
+                val journal = files.journalPlain()
+                val at = SessionJournal.samplesBefore(journal, next)
+                val updated = TranscriptJournal.add(
+                    files.transcriptText(), next, at, SessionJournal.chunkSamples(journal, next), role, text,
+                )
+                files.writeTranscript(updated)
+                publish(files, "Расшифровываю запись…")
+            }
+        } catch (_: Exception) {
+            TranscriptRuntime.update { it.copy(status = "Расшифровка остановилась. Откройте запись сессии ещё раз.") }
+        } finally {
+            engine?.release()
+            running = false
+            TranscriptRuntime.update { it.copy(running = false) }
+            stopSelf()
+        }
+    }
+
+    private fun publish(files: SessionFiles, status: String) {
+        val session = files.snapshot()
+        val transcript = TranscriptJournal.parse(files.transcriptText())
+        TranscriptRuntime.update {
+            it.copy(
+                running = true,
+                status = status,
+                lagSeconds = TranscriptJournal.lagSeconds(session?.samples ?: 0L, transcript.samples),
+                lines = transcript.lines,
+            )
+        }
+    }
+
+    private fun floats(pcm: ByteArray): FloatArray {
+        val samples = FloatArray(pcm.size / 2)
+        for (i in samples.indices) {
+            val lo = pcm[i * 2].toInt() and 0xff
+            val hi = pcm[i * 2 + 1].toInt()
+            var value = (hi shl 8) or lo
+            if (value > 32767) value -= 65536
+            samples[i] = value / 32768f
+        }
+        return samples
+    }
+
+    private fun notification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Расшифровка", NotificationManager.IMPORTANCE_LOW))
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Идёт расшифровка")
+            .setContentText("Звук распознаётся на телефоне и никуда не отправляется.")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+    }
+
+    private companion object {
+        const val CHANNEL_ID = "transcript"
+        const val NOTIFICATION_ID = 19
+    }
+}

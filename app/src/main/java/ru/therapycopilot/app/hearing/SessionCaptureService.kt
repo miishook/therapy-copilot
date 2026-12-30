@@ -15,6 +15,7 @@ import android.os.BatteryManager
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import ru.therapycopilot.audio.AndroidInputTypes
 import ru.therapycopilot.audio.InputPolicy
 import ru.therapycopilot.speech.SessionJournal
@@ -161,6 +162,7 @@ class SessionCaptureService : Service() {
         pending.reset()
         files.appendChunk(pcm)
         pcm.fill(0)
+        ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
     }
 
     private fun publish(files: SessionFiles, status: String) {

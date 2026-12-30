@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import ru.therapycopilot.speech.SessionJournal
 import ru.therapycopilot.speech.SessionSnapshot
+import ru.therapycopilot.speech.TranscriptJournal
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -51,6 +52,20 @@ class SessionFiles(context: Context) {
     fun reopen() {
         if (!journalFile.exists()) return
         writeJournal(journalText().replace("open=0", "open=1"))
+    }
+
+    fun journalPlain(): String = if (journalFile.exists()) journalText() else ""
+
+    fun readChunk(name: String): ByteArray = decrypt(File(root, name).readBytes())
+
+    fun transcriptText(): String {
+        val file = File(root, "transcript.bin")
+        if (!file.exists()) return TranscriptJournal.empty()
+        return decrypt(file.readBytes()).toString(Charsets.UTF_8)
+    }
+
+    fun writeTranscript(text: String) {
+        File(root, "transcript.bin").writeBytes(encrypt(text.toByteArray(Charsets.UTF_8)))
     }
 
     fun delete() {

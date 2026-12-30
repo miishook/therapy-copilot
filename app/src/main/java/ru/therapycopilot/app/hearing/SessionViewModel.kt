@@ -6,12 +6,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import ru.therapycopilot.speech.TranscriptJournal
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 data class SessionUiState(
     val consent: Boolean = false,
     val live: SessionLiveState = SessionLiveState(),
+    val transcript: TranscriptLiveState = TranscriptLiveState(),
     val openSession: Boolean = false,
     val message: String = "",
 )
@@ -28,6 +30,11 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                 _state.value = _state.value.copy(live = live, openSession = files.snapshot()?.open == true)
             }
         }
+        viewModelScope.launch {
+            TranscriptRuntime.state.collect { transcript ->
+                _state.value = _state.value.copy(transcript = transcript)
+            }
+        }
     }
 
     fun refresh() {
@@ -42,6 +49,18 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         _state.value = _state.value.copy(openSession = snap?.open == true, live = SessionRuntime.state.value)
+        if (snap != null && snap.chunks.isNotEmpty()) {
+            ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), TranscriptService::class.java))
+        }
+        val transcript = runCatching { TranscriptJournal.parse(files.transcriptText()) }.getOrNull()
+        if (transcript != null && snap != null) {
+            TranscriptRuntime.update {
+                it.copy(
+                    lines = transcript.lines,
+                    lagSeconds = TranscriptJournal.lagSeconds(snap.samples, transcript.samples),
+                )
+            }
+        }
     }
 
     fun askConsent() {
@@ -80,8 +99,10 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
 
     fun delete() {
         if (SessionRuntime.state.value.recording) return
+        getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
         files.delete()
         SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
+        TranscriptRuntime.update { TranscriptLiveState() }
         refresh()
     }
 }
