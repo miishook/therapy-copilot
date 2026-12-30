@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     screenshotsAllowed = allowed
                 }
                 if (soundCheck || comparison || fileCheck || session) {
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
