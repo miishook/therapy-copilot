@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ru.therapycopilot.app.hearing.CheckViewModel
@@ -62,12 +63,19 @@ class MainActivity : ComponentActivity() {
                     screenshots.setAllowed(allowed)
                     screenshotsAllowed = allowed
                 }
+                val sessionScroll = rememberScrollState()
+                val sessionLines = sessionViewModel.state.collectAsStateWithLifecycle().value.transcript.lines.size
+                LaunchedEffect(sessionLines, session) {
+                    if (session && sessionScroll.maxValue - sessionScroll.value < 240) {
+                        sessionScroll.animateScrollTo(sessionScroll.maxValue)
+                    }
+                }
                 if (soundCheck || comparison || fileCheck || session) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(if (session) sessionScroll else rememberScrollState())
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {

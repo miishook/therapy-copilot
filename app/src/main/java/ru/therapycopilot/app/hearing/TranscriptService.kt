@@ -40,6 +40,13 @@ class TranscriptService : Service() {
     }
 
     private fun loop() {
+        if (RecognitionSettings(this).engine() == RecognitionEngine.SALUTE) {
+            SaluteTranscriptRunner(this).run { running }
+            running = false
+            TranscriptRuntime.update { it.copy(running = false) }
+            stopSelf()
+            return
+        }
         val files = SessionFiles(this)
         var engine: SherpaEngine? = null
         try {
@@ -71,13 +78,8 @@ class TranscriptService : Service() {
                 val embedding = engine.embedding(samples)
                 val print = HearingRuntime.voicePrint ?: VoicePrintStore(this).current()?.also { HearingRuntime.voicePrint = it }
                 val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
-                val previous = TranscriptJournal.parse(files.transcriptText()).lines.lastOrNull()?.role
-                val role = TranscriptJournal.shownRole(
-                    when {
-                        print == null -> previous ?: "собеседник"
-                        similarity == null && previous != null -> previous
-                        else -> TranscriptJournal.roleTitle(RoleClassifier.twoRoles(similarity, HearingRuntime.thresholds))
-                    },
+                val role = TranscriptJournal.roleTitle(
+                    RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds),
                 )
                 samples.fill(0f)
                 val journal = files.journalPlain()

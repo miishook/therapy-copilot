@@ -16,8 +16,8 @@ android {
         applicationId = "ru.therapycopilot.app.lab"
         minSdk = 31
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.8.5-roles"
+        versionCode = 34
+        versionName = "0.9.0-salute"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -63,6 +63,7 @@ dependencies {
     implementation(project(":audio-out"))
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation(project(":gigachat"))
+    implementation(project(":salute"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

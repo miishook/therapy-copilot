@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +34,8 @@ import ru.therapycopilot.app.hearing.SessionViewModel
 fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: () -> Unit) {
     val state by session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val engine = remember { ru.therapycopilot.app.hearing.RecognitionSettings(context).engine() }
+    var showDiagnostics by remember { mutableStateOf(true) }
     BackHandler(onBack = onBack)
     LaunchedEffect(Unit) { session.refresh() }
 
@@ -49,7 +54,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
     Text("Запись сессии", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
     Text("Учебная запись. Только вымышленный разговор.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.consent) {
-        Text("Запись сохранится на этом телефоне в зашифрованном виде, порциями. Звук для расшифровки отправляется в GigaChat. Только вымышленный разговор. Запись может идти до 90 минут, в том числе при погашенном экране.")
+        Text("Запись сохранится на этом телефоне в зашифрованном виде, порциями. ${consentFor(engine)} Только вымышленный разговор. Запись может идти до 90 минут, в том числе при погашенном экране.")
         Button(onClick = { session.start(hearing, resume = state.openSession) }) { Text("Согласен, начать запись") }
         OutlinedButton(onClick = session::cancelConsent) { Text("Отмена") }
     } else {
@@ -63,16 +68,41 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                 state.live.battery?.let { Text("Батарея: $it%.") }
                 if (state.live.gaps > 0) Text("Отметок разрыва: ${state.live.gaps}.")
                 Text("Отставание расшифровки: ${state.transcript.lagSeconds} с.")
-                Text("Токены за расшифровку: ${state.speechTokens}. Звук отправляется в GigaChat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(engineLine(engine, state.speechTokens), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (state.transcript.status.isNotEmpty()) Text(state.transcript.status)
+        OutlinedButton(onClick = { showDiagnostics = !showDiagnostics }) {
+            Text(if (showDiagnostics) "Скрыть диагностику" else "Показать диагностику")
+        }
+        if (showDiagnostics) {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Движок: ${state.transcript.engine.ifBlank { engine.title }}")
+                    Text("Соединение: ${state.transcript.connection.ifBlank { "нет" }}")
+                    Text("Встреча: ${state.live.seconds} с")
+                    Text("Распознано до: ${state.transcript.processedSeconds} с")
+                    Text("Задержка: ${state.transcript.lagSeconds} с")
+                    Text("Не отправлено: ${state.transcript.unsentSeconds} с")
+                    Text("Переподключений: ${state.transcript.reconnects}")
+                    Text("Ошибок: ${state.transcript.errors}")
+                    Text("Отправка: ${state.transcript.sendLagMs} мс")
+                    Text("Первый промежуточный текст: ${state.transcript.firstPartialMs} мс")
+                    Text("Окончательная реплика: ${state.transcript.finalLagMs} мс")
+                    Text("Ожидание в очереди: ${state.transcript.queueWaitMs} мс")
+                }
+            }
+        }
         state.transcript.lines.forEach { line ->
             val at = (line.atSamples / 16_000L).toInt()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${at / 60}:${"%02d".format(at % 60)} · ${line.role}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    Text(line.text.ifBlank { "…" })
+                    val role = if (line.partial) "предварительно" else line.role.ifBlank { "неясно" }
+                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        line.text.ifBlank { "…" },
+                        color = if (line.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
                     if (line.note.isNotBlank()) Text(line.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -96,4 +126,16 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             }
         }
     }
+}
+
+private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine): String = when (engine) {
+    ru.therapycopilot.app.hearing.RecognitionEngine.SALUTE -> "Звук для расшифровки отправляется в SaluteSpeech."
+    ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
+    ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
+}
+
+private fun engineLine(engine: ru.therapycopilot.app.hearing.RecognitionEngine, tokens: Int): String = when (engine) {
+    ru.therapycopilot.app.hearing.RecognitionEngine.SALUTE -> "Расшифровка идёт через SaluteSpeech."
+    ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Токены за расшифровку: $tokens. Звук отправляется в GigaChat."
+    ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Расшифровка идёт на телефоне."
 }

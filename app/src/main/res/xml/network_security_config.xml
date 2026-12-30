@@ -3,6 +3,7 @@
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">api.giga.chat</domain>
         <domain includeSubdomains="false">ngw.devices.sberbank.ru</domain>
+        <domain includeSubdomains="false">smartspeech.sber.ru</domain>
         <trust-anchors>
             <certificates src="@raw/russian_trusted_root_ca" />
             <certificates src="@raw/russian_trusted_sub_ca" />

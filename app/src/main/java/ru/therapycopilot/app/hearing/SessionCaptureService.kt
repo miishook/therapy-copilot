@@ -70,6 +70,8 @@ class SessionCaptureService : Service() {
         running = true
         userStop = false
         pausedReason = null
+        StreamAudioBus.reset()
+        StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.SALUTE
         watchCalls()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
@@ -129,6 +131,14 @@ class SessionCaptureService : Service() {
                 }
                 val rms = if (take == 0) 0.0 else kotlin.math.sqrt(energy / take)
                 silentTail = if (SessionPortion.quiet(rms)) silentTail + take else 0
+                val live = ByteArray(take * 2)
+                for (i in 0 until take) {
+                    val value = buffer[i].toInt()
+                    live[i * 2] = (value and 0xff).toByte()
+                    live[i * 2 + 1] = (value shr 8).toByte()
+                }
+                StreamAudioBus.offer(live)
+                live.fill(0)
                 buffer.fill(0)
                 if (SessionPortion.shouldFlush(pending.size() / 2, silentTail)) {
                     flushPortion(files, pending, keepTail = silentTail < SessionPortion.SILENCE_SAMPLES)
@@ -149,6 +159,7 @@ class SessionCaptureService : Service() {
         } finally {
             close(record)
             pending.reset()
+            StreamAudioBus.active = false
             running = false
             SessionRuntime.update { it.copy(recording = false, paused = false) }
         }
