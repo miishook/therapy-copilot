@@ -88,10 +88,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         if (HearingRuntime.voicePrint == null) {
             HearingRuntime.voicePrint = VoicePrintStore(getApplication()).current()
         }
-        if (HearingRuntime.voicePrint == null) {
-            _state.value = _state.value.copy(message = "Сначала запишите голос специалиста.")
-            return
-        }
+        if (!resume) MeetingSpeakers.reset()
         hearing.refreshInputs()
         val selected = hearing.state.value.selectedInput
         if (selected == null) {
@@ -129,6 +126,39 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         RoleAnalysis.request(getApplication(), finishing = false)
     }
 
+    fun assignSpeakerRole(speakerId: String, role: String) {
+        rewrite { line ->
+            if (line.speakerId == speakerId) line.copy(role = TranscriptJournal.shownRole(role), manual = true, roleSource = "вручную") else line
+        }
+    }
+
+    fun swapSpeakerRoles() {
+        rewrite { line ->
+            when (line.speakerId) {
+                "SPEAKER_1" -> line.copy(role = swapped(line, "SPEAKER_2"), manual = true, roleSource = "вручную")
+                "SPEAKER_2" -> line.copy(role = swapped(line, "SPEAKER_1"), manual = true, roleSource = "вручную")
+                else -> line
+            }
+        }
+    }
+
+    fun correctSpeaker(id: String, speakerId: String) {
+        rewrite { line -> if (line.id == id) line.copy(speakerId = speakerId, speakerManual = true, mixed = false) else line }
+    }
+
+    private fun swapped(line: ru.therapycopilot.speech.TranscriptLine, other: String): String {
+        val files = SessionFiles(getApplication())
+        val sample = TranscriptJournal.parse(files.transcriptText()).lines.firstOrNull { it.speakerId == other && it.role != "неясно" }
+        return sample?.role ?: "неясно"
+    }
+
+    private fun rewrite(change: (ru.therapycopilot.speech.TranscriptLine) -> ru.therapycopilot.speech.TranscriptLine) {
+        val files = SessionFiles(getApplication())
+        val lines = TranscriptJournal.parse(files.transcriptText()).lines.map(change)
+        files.writeTranscript(TranscriptJournal.writeAll(lines))
+        TranscriptRuntime.update { it.copy(lines = lines.filter { line -> line.text.isNotBlank() }) }
+    }
+
     fun correctRole(id: String, role: String) {
         val files = SessionFiles(getApplication())
         val lines = TranscriptJournal.parse(files.transcriptText()).lines.map { line ->
@@ -142,6 +172,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         if (SessionRuntime.state.value.recording) return
         getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
         files.delete()
+        MeetingSpeakers.reset()
         SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
         TranscriptRuntime.update { TranscriptLiveState() }
         refresh()
