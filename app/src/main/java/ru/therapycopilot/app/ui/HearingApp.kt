@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,24 +88,44 @@ fun HearingApp(
         }
     }
 
-    Text("Учебная запись. Только вымышленный разговор.")
+    Text("Therapy Copilot", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+    Text("Учебная запись. Только вымышленный разговор.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     when (state.screen) {
         HearingScreen.HOME -> {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Сессия", style = MaterialTheme.typography.titleMedium)
+                    Text(state.modelMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
+                    Button(
+                        onClick = onOpenSession,
+                        enabled = !state.live.recording,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Запись сессии") }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Подготовка", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady, modifier = Modifier.fillMaxWidth()) { Text("Записать голос специалиста") }
+                    OutlinedButton(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady, modifier = Modifier.fillMaxWidth()) { Text("Калибровка") }
+                    OutlinedButton(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady && state.printReady, modifier = Modifier.fillMaxWidth()) { Text("Слушать разговор") }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Проверки", style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(onClick = onOpenSoundCheck, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Проверка звука") }
+                    OutlinedButton(onClick = onOpenComparison, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Тест качества распознавания") }
+                    OutlinedButton(onClick = onOpenCheck, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Проверка записи") }
+                    RecognitionStatus(viewModel)
+                }
+            }
+            MicPicker(viewModel, enabled = !state.live.recording)
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/zip")) }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать архив модели") }
             OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
                 Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
             }
-            Text(state.modelMessage)
-            Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
-            Button(onClick = onOpenSession, enabled = !state.live.recording) { Text("Запись сессии") }
-            Button(onClick = onOpenSoundCheck, enabled = !state.live.recording) { Text("Проверка звука") }
-            Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Тест качества распознавания") }
-            Button(onClick = onOpenCheck, enabled = !state.live.recording) { Text("Проверка записи") }
-            RecognitionStatus(viewModel)
-            MicPicker(viewModel, enabled = !state.live.recording)
-            Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
-            Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
-            Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady) { Text("Калибровка") }
-            Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady && state.printReady) { Text("Слушать разговор") }
         }
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }

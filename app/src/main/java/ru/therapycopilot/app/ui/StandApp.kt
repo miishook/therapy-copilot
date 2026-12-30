@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -23,6 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,9 +40,36 @@ import ru.therapycopilot.hint.model.Approach
 import ru.therapycopilot.hint.model.HintType
 import ru.therapycopilot.hint.model.SafetyCopy
 
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF3E6B5A),
+    onPrimary = Color(0xFFF7F4EE),
+    primaryContainer = Color(0xFFD7E6DC),
+    onPrimaryContainer = Color(0xFF1C332B),
+    secondary = Color(0xFF8A6A45),
+    onSecondary = Color(0xFFFFFBF6),
+    secondaryContainer = Color(0xFFF0E4D4),
+    onSecondaryContainer = Color(0xFF3C2C1C),
+    background = Color(0xFFF6F3EE),
+    onBackground = Color(0xFF24302C),
+    surface = Color(0xFFFFFCF8),
+    onSurface = Color(0xFF24302C),
+    surfaceVariant = Color(0xFFE7EFE9),
+    onSurfaceVariant = Color(0xFF4E5C57),
+    outline = Color(0xFFC9D3CD),
+    error = Color(0xFF8C3A32),
+    onError = Color(0xFFFFF8F6),
+)
+
 @Composable
 fun TherapyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(content = content)
+    MaterialTheme(
+        colorScheme = LightColors,
+        typography = Typography(
+            headlineSmall = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            titleMedium = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+        ),
+        content = content,
+    )
 }
 
 @Composable
