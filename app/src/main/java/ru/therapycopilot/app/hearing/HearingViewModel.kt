@@ -170,6 +170,10 @@ class HearingViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (HearingRuntime.snapshot().recording) return
+        if (SessionRuntime.state.value.recording) {
+            _state.update { it.copy(modelMessage = "Сначала остановите запись сессии.") }
+            return
+        }
         if (mode != CaptureMode.ENROLL && HearingRuntime.voicePrint == null) {
             _state.update { it.copy(modelMessage = "Сначала запишите голос специалиста.") }
             return

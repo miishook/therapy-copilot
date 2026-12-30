@@ -33,5 +33,9 @@
             android:name=".hearing.HearingCaptureService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <service
+            android:name=".hearing.SessionCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>
