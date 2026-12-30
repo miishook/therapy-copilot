@@ -6,6 +6,7 @@ data class TranscriptLine(
     val role: String,
     val text: String,
     val note: String = "",
+    val partial: Boolean = false,
 )
 
 data class TranscriptSnapshot(
@@ -24,7 +25,7 @@ object TranscriptJournal {
         var samples = 0L
         var chunk = ""
         var at = 0L
-        var role = "собеседник"
+        var role = "неясно"
         var note = ""
         for (line in text.lineSequence()) {
             when {
@@ -58,9 +59,13 @@ object TranscriptJournal {
     fun roleTitle(role: HeardRole): String = when (role) {
         HeardRole.SPECIALIST -> "специалист"
         HeardRole.INTERLOCUTOR -> "собеседник"
-        HeardRole.UNCLEAR -> "собеседник"
+        HeardRole.UNCLEAR -> "неясно"
     }
 
-    /** Session screen shows only specialist or interlocutor. */
-    fun shownRole(role: String): String = if (role == "специалист") "специалист" else "собеседник"
+    /** Session screen keeps an unknown role unknown. */
+    fun shownRole(role: String): String = when (role) {
+        "специалист" -> "специалист"
+        "собеседник", "клиент" -> "собеседник"
+        else -> "неясно"
+    }
 }

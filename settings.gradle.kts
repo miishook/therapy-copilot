@@ -19,5 +19,6 @@ rootProject.name = "therapy-copilot"
 include(":hint-core")
 include(":gigachat")
 include(":speech")
+include(":salute")
 include(":audio-out")
 include(":app")

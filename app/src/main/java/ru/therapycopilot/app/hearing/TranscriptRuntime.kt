@@ -10,6 +10,16 @@ data class TranscriptLiveState(
     val status: String = "",
     val lagSeconds: Int = 0,
     val lines: List<TranscriptLine> = emptyList(),
+    val engine: String = "",
+    val connection: String = "",
+    val processedSeconds: Int = 0,
+    val unsentSeconds: Int = 0,
+    val reconnects: Int = 0,
+    val errors: Int = 0,
+    val sendLagMs: Int = 0,
+    val firstPartialMs: Int = 0,
+    val finalLagMs: Int = 0,
+    val queueWaitMs: Int = 0,
 )
 
 object TranscriptRuntime {
