@@ -13,6 +13,7 @@ data class SessionLiveState(
     val battery: Int? = null,
     val gaps: Int = 0,
     val restored: Boolean = false,
+    val capturedSamples: Long = 0,
 )
 
 object SessionRuntime {

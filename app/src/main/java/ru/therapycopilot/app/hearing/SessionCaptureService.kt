@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import ru.therapycopilot.audio.AndroidInputTypes
 import ru.therapycopilot.audio.InputPolicy
 import ru.therapycopilot.speech.SessionJournal
+import ru.therapycopilot.speech.SessionPortion
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 
@@ -74,11 +75,13 @@ class SessionCaptureService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
             .also { it.acquire(100 * 60 * 1000L) }
         publish(files, "Идёт запись сессии. Можно погасить экран.")
+        ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
         worker = thread(name = "session-capture") { loop(files) }
     }
 
     private fun loop(files: SessionFiles) {
         val pending = ByteArrayOutputStream()
+        var silentTail = 0
         var record: AudioRecord? = null
         try {
             while (running) {
@@ -117,13 +120,22 @@ class SessionCaptureService : Service() {
                 if (read == 0) continue
                 val room = SessionJournal.room(snap.samples + pending.size() / 2)
                 val take = minOf(read, room)
+                var peak = 0
                 for (i in 0 until take) {
                     val value = buffer[i].toInt()
+                    val magnitude = if (value < 0) -value else value
+                    if (magnitude > peak) peak = magnitude
                     pending.write(value and 0xff)
                     pending.write(value shr 8)
                 }
+                silentTail = if (peak < SessionPortion.QUIET_PEAK) silentTail + take else 0
                 buffer.fill(0)
-                if (pending.size() >= SessionJournal.PORTION_SAMPLES * 2) flush(files, pending)
+                if (SessionPortion.shouldFlush(pending.size() / 2, silentTail)) {
+                    flush(files, pending)
+                    silentTail = 0
+                }
+                val captured = (files.snapshot()?.samples ?: 0L) + pending.size() / 2
+                SessionRuntime.update { it.copy(capturedSamples = captured) }
                 publish(files, SessionRuntime.state.value.status.ifBlank { "Идёт запись сессии." })
                 if (take < read || snap.samples + pending.size() / 2 >= SessionJournal.MAX_SAMPLES) break
             }

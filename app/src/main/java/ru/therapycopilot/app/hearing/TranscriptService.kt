@@ -94,12 +94,13 @@ class TranscriptService : Service() {
     private fun publish(files: SessionFiles, status: String) {
         val session = files.snapshot()
         val transcript = TranscriptJournal.parse(files.transcriptText())
+        val recorded = maxOf(session?.samples ?: 0L, SessionRuntime.state.value.capturedSamples)
         TranscriptRuntime.update {
             it.copy(
                 running = true,
                 status = status,
-                lagSeconds = TranscriptJournal.lagSeconds(session?.samples ?: 0L, transcript.samples),
-                lines = transcript.lines,
+                lagSeconds = TranscriptJournal.lagSeconds(recorded, transcript.samples),
+                lines = transcript.lines.filter { line -> line.text.isNotBlank() },
             )
         }
     }

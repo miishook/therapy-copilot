@@ -56,7 +56,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         if (transcript != null && snap != null) {
             TranscriptRuntime.update {
                 it.copy(
-                    lines = transcript.lines,
+                    lines = transcript.lines.filter { line -> line.text.isNotBlank() },
                     lagSeconds = TranscriptJournal.lagSeconds(snap.samples, transcript.samples),
                 )
             }
