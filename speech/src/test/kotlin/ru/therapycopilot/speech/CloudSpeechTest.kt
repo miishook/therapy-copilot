@@ -77,7 +77,7 @@ class CloudSpeechTest {
 
     @Test
     fun phoneTextIsUsedForEveryPiece() {
-        val r = SpeechRecognizer({ "телефон" }, { false })
+        val r = SpeechRecognizer(RecognitionProvider { "телефон" }, { false })
         val out = List(3) { r.recognize(speech(32_000)) }
         assertEquals(listOf("телефон", "телефон", "телефон"), out.map { it.text })
         assertEquals(listOf(true, true, true), out.map { it.onPhone })
@@ -87,18 +87,35 @@ class CloudSpeechTest {
     @Test
     fun cancelledPieceIsNotRecognized() {
         var calls = 0
-        val r = SpeechRecognizer({ calls++; "телефон" }, { false })
+        val r = SpeechRecognizer(RecognitionProvider { calls++; "телефон" }, { false })
         assertEquals("", r.recognize(speech(32_000)) { true }.text)
         assertEquals(0, calls)
     }
 
     @Test
     fun safetyMarksTheRecognizerAndKeepsPhoneText() {
-        val r = SpeechRecognizer({ "опасно" }, { it.contains("опасно") })
+        val r = SpeechRecognizer(RecognitionProvider { "опасно" }, { it.contains("опасно") })
         val first = r.recognize(speech(32_000))
         assertEquals("опасно", first.text)
         assertTrue(r.safetyLocked)
         assertEquals("опасно", r.recognize(speech(32_000)).text)
+    }
+
+    @Test
+    fun scorecardCountsInsertedAndRewrittenPhrases() {
+        val inserted = RecognitionScorecard.score("я пошёл домой", "я пошёл потом быстро домой")
+        assertEquals(1, inserted.insertedPhrases)
+        val rewritten = RecognitionScorecard.score(
+            "сегодня утром я открыл окно и поставил чайник.",
+            "вчера вечером мы закрыли дверь и выключили свет.",
+        )
+        assertEquals(1, rewritten.rewrittenPhrases)
+        assertEquals(0, RecognitionScorecard.score("я открыл окно", "я открыл окно").rewrittenPhrases)
+    }
+
+    @Test
+    fun workingRecognizerIsThePhone() {
+        assertEquals(RecognitionCatalog.PHONE, RecognitionCatalog.working.id)
     }
 
     @Test

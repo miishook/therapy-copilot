@@ -18,7 +18,7 @@ import kotlin.concurrent.thread
 object SpeechModule {
     fun recognizer(engine: SherpaEngine): SpeechRecognizer {
         return SpeechRecognizer(
-            local = engine::transcribe,
+            provider = engine::transcribe,
             unsafe = SafetyDetector::matches,
         )
     }

@@ -20,9 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import ru.therapycopilot.app.hearing.CheckViewModel
 import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.hearing.SoundCheckViewModel
+import ru.therapycopilot.app.ui.CheckScreen
 import ru.therapycopilot.app.ui.ComparisonScreen
 import ru.therapycopilot.app.ui.HearingApp
 import ru.therapycopilot.app.ui.SoundCheckScreen
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val hearingViewModel: HearingViewModel by viewModels()
     private val comparisonViewModel: ComparisonViewModel by viewModels()
     private val soundCheckViewModel: SoundCheckViewModel by viewModels()
+    private val checkViewModel: CheckViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +44,7 @@ class MainActivity : ComponentActivity() {
             TherapyTheme {
                 var comparison by remember { mutableStateOf(false) }
                 var soundCheck by remember { mutableStateOf(false) }
+                var fileCheck by remember { mutableStateOf(false) }
                 var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
                 LaunchedEffect(screenshotsAllowed) {
                     if (screenshotsAllowed) {
@@ -53,7 +57,7 @@ class MainActivity : ComponentActivity() {
                     screenshots.setAllowed(allowed)
                     screenshotsAllowed = allowed
                 }
-                if (soundCheck || comparison) {
+                if (soundCheck || comparison || fileCheck) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
@@ -64,6 +68,8 @@ class MainActivity : ComponentActivity() {
                         ) {
                             if (comparison) {
                                 ComparisonScreen(comparisonViewModel, hearingViewModel, onBack = { comparison = false })
+                            } else if (fileCheck) {
+                                CheckScreen(checkViewModel, hearingViewModel, onBack = { fileCheck = false })
                             } else {
                                 SoundCheckScreen(soundCheckViewModel, hearingViewModel, onBack = { soundCheck = false })
                             }
@@ -84,6 +90,7 @@ class MainActivity : ComponentActivity() {
                                 onScreenshotsAllowed = setScreenshots,
                                 onOpenSoundCheck = { soundCheck = true },
                                 onOpenComparison = { comparison = true },
+                                onOpenCheck = { fileCheck = true },
                             )
                         }
                     }

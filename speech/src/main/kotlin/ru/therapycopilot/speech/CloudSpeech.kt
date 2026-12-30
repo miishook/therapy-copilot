@@ -37,7 +37,7 @@ data class Recognized(val text: String, val fallback: String = "", val tokens: I
  * Every piece is recognized on the phone. Sound is not uploaded.
  */
 class SpeechRecognizer(
-    private val local: (FloatArray) -> String,
+    private val provider: RecognitionProvider,
     private val unsafe: (String) -> Boolean = { false },
 ) {
     @Volatile
@@ -45,11 +45,11 @@ class SpeechRecognizer(
 
     fun recognize(samples: FloatArray, cancelled: () -> Boolean = { false }): Recognized {
         if (cancelled()) return Recognized("")
-        val text = local(samples)
+        val text = provider.transcribe(samples)
         if (unsafe(text)) safetyLocked = true
         return Recognized(text)
     }
 
     /** Same phone recognition, for the quality test. */
-    fun recognizeOnPhone(samples: FloatArray): String = local(samples)
+    fun recognizeOnPhone(samples: FloatArray): String = provider.transcribe(samples)
 }
