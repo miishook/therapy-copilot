@@ -113,6 +113,31 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         context.startService(Intent(context, SessionCaptureService::class.java).setAction(SessionCaptureService.ACTION_STOP))
     }
 
+    fun pause() {
+        val context = getApplication<Application>()
+        context.startService(Intent(context, SessionCaptureService::class.java).setAction(SessionCaptureService.ACTION_PAUSE))
+        TranscriptRuntime.update { it.copy(status = "Запись приостановлена.") }
+    }
+
+    fun continueRecording() {
+        val context = getApplication<Application>()
+        context.startService(Intent(context, SessionCaptureService::class.java).setAction(SessionCaptureService.ACTION_CONTINUE))
+    }
+
+    fun grantRoleConsent() {
+        RecognitionSettings(getApplication()).setRoleConsent(true)
+        RoleAnalysis.request(getApplication(), finishing = false)
+    }
+
+    fun correctRole(id: String, role: String) {
+        val files = SessionFiles(getApplication())
+        val lines = TranscriptJournal.parse(files.transcriptText()).lines.map { line ->
+            if (line.id == id) line.copy(role = TranscriptJournal.shownRole(role), manual = true, roleSource = "вручную") else line
+        }
+        files.writeTranscript(TranscriptJournal.writeAll(lines))
+        TranscriptRuntime.update { it.copy(lines = lines.filter { line -> line.text.isNotBlank() }) }
+    }
+
     fun delete() {
         if (SessionRuntime.state.value.recording) return
         getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))

@@ -22,6 +22,18 @@ class RecognitionSettings(context: Context) {
         prefs.edit().putString("engine", engine.id).apply()
     }
 
+    fun roleAnalysis(): Boolean = prefs.getBoolean("role_analysis", true)
+
+    fun setRoleAnalysis(enabled: Boolean) {
+        prefs.edit().putBoolean("role_analysis", enabled).apply()
+    }
+
+    fun roleConsent(): Boolean = prefs.getBoolean("role_consent", false)
+
+    fun setRoleConsent(granted: Boolean) {
+        prefs.edit().putBoolean("role_consent", granted).apply()
+    }
+
     fun localReserve(): Boolean = prefs.getBoolean("local_reserve", false)
 
     fun setLocalReserve(enabled: Boolean) {

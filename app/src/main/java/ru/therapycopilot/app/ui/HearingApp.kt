@@ -358,6 +358,11 @@ private fun RecognitionEngineCard() {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Распознавание сессии", style = MaterialTheme.typography.titleMedium)
             Text("Одновременно работает один способ. Сейчас: ${engine.title}. После настройки ключа основной режим — Yandex SpeechKit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var rolesOn by remember { mutableStateOf(settings.roleAnalysis()) }
+            OutlinedButton(onClick = {
+                settings.setRoleAnalysis(!rolesOn)
+                rolesOn = settings.roleAnalysis()
+            }) { Text(if (rolesOn) "Определять роли через GigaChat: да" else "Определять роли через GigaChat: нет") }
             ru.therapycopilot.app.hearing.RecognitionEngine.entries.forEach { item ->
                 OutlinedButton(
                     onClick = {
