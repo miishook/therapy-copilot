@@ -2,10 +2,6 @@ package ru.therapycopilot.speech
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.FutureTask
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import kotlin.math.roundToInt
 
 object Wav {
@@ -31,79 +27,29 @@ class CloudSpeechCancelled : Exception()
 
 data class CloudText(val text: String, val tokens: Int?)
 
-/** [fallback] is empty when GigaChat answered, otherwise it says why the phone did. */
+/** Text from the phone recognizer. [fallback] stays empty: sound is not sent away. */
 data class Recognized(val text: String, val fallback: String = "", val tokens: Int? = null) {
-    val onPhone: Boolean get() = fallback.isNotEmpty()
+    val onPhone: Boolean get() = true
 }
 
 /**
- * The single recognizer for Lab. Calls are blocking and sequential, so order is kept.
- * GigaAM runs alongside the GigaChat request and supplies the text when GigaChat fails.
+ * The single recognizer. Calls are blocking and sequential, so order is kept.
+ * Every piece is recognized on the phone. Sound is not uploaded.
  */
 class SpeechRecognizer(
     private val local: (FloatArray) -> String,
-    private val cloud: (wav: ByteArray, abandoned: () -> Boolean) -> CloudText,
-    private val unsafe: (String) -> Boolean,
-    private val unavailable: () -> String? = { null },
-    private val timeoutMs: Long = TIMEOUT_MS,
+    private val unsafe: (String) -> Boolean = { false },
 ) {
     @Volatile
     var safetyLocked = false
 
     fun recognize(samples: FloatArray, cancelled: () -> Boolean = { false }): Recognized {
-        val blocked = if (safetyLocked) SAFETY else unavailable()
-        if (blocked != null) return fallback(local(samples), blocked)
-
-        val padded = if (samples.size < SpeechCutter.MIN) samples.copyOf(SpeechCutter.MIN) else samples
-        val wav = Wav.encode(padded)
-        if (padded !== samples) padded.fill(0f)
-        val deadline = System.nanoTime() + timeoutMs * 1_000_000
-        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
-        val task = FutureTask {
-            try {
-                cloud(wav) { abandoned.get() }
-            } finally {
-                wav.fill(0)
-            }
-        }
-        Thread(task, "speech-gigachat").apply { isDaemon = true }.start()
-        try {
-            val onPhone = local(samples)
-            if (unsafe(onPhone)) {
-                safetyLocked = true
-                return Recognized(onPhone, SAFETY)
-            }
-            while (true) {
-                if (cancelled()) return Recognized(onPhone, STOPPED)
-                val left = (deadline - System.nanoTime()) / 1_000_000
-                try {
-                    val answer = task.get(left.coerceIn(0, 50), TimeUnit.MILLISECONDS)
-                    if (unsafe(answer.text)) safetyLocked = true
-                    return Recognized(answer.text.trim(), tokens = answer.tokens)
-                } catch (_: TimeoutException) {
-                    if (left <= 0) return Recognized(onPhone, TIMEOUT)
-                } catch (error: ExecutionException) {
-                    val reason = (error.cause as? CloudSpeechException)?.message ?: "Запрос к GigaChat не выполнен."
-                    return Recognized(onPhone, reason)
-                }
-            }
-        } finally {
-            abandoned.set(true)
-        }
-    }
-
-    /** GigaAM alone, for the quality test. */
-    fun recognizeOnPhone(samples: FloatArray): String = local(samples)
-
-    private fun fallback(text: String, reason: String): Recognized {
+        if (cancelled()) return Recognized("")
+        val text = local(samples)
         if (unsafe(text)) safetyLocked = true
-        return Recognized(text, reason)
+        return Recognized(text)
     }
 
-    companion object {
-        const val TIMEOUT_MS = 10_000L
-        const val SAFETY = "Сигнал безопасности, звук не отправляется."
-        const val TIMEOUT = "GigaChat не ответил за 10 секунд."
-        const val STOPPED = "Запись остановлена."
-    }
+    /** Same phone recognition, for the quality test. */
+    fun recognizeOnPhone(samples: FloatArray): String = local(samples)
 }

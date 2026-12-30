@@ -15,12 +15,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -30,7 +28,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ru.therapycopilot.app.hearing.CloudSpeechRuntime
 import ru.therapycopilot.app.hearing.ComparisonPhase
 import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
@@ -43,50 +40,19 @@ import ru.therapycopilot.speech.ComparisonScript
 @Composable
 fun UtteranceNote(line: LiveUtterance) {
     Text(
-        SpeechModule.note(line.latencyMs, line.tokens, line.fallback),
+        SpeechModule.note(line.latencyMs),
         style = MaterialTheme.typography.bodySmall,
-        color = if (line.fallback.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
-@Composable
-fun CloudBanner() {
-    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-        Text(CloudSpeechRuntime.BANNER, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(10.dp))
-    }
-}
-
-/** Shows on screens that use sound: banner, model, queue and token use. */
+/** Shows on screens that use sound: the phone recognizes, and the queue if it falls behind. */
 @Composable
 fun RecognitionStatus(hearing: HearingViewModel? = null) {
-    val context = LocalContext.current
-    val cloud = remember { CloudSpeechRuntime.get(context) }
-    if (!cloud.available) return
-    val usage by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
-    if (usage.hasKey) {
-        CloudBanner()
-        Text("Распознаёт ${usage.model}.", style = MaterialTheme.typography.bodySmall)
-    } else {
-        Text("Нет ключа GigaChat, поэтому распознаёт телефон. Ключ вводится на стенде в настройках GigaChat.", color = MaterialTheme.colorScheme.error)
-    }
+    Text("Распознаёт телефон. Звук никуда не отправляется.", style = MaterialTheme.typography.bodySmall)
     if (hearing != null) {
         val state by hearing.state.collectAsStateWithLifecycle()
         if (state.live.pendingSpeech > 1) Text("Распознавание отстаёт: в очереди ${state.live.pendingSpeech}", color = MaterialTheme.colorScheme.error)
-    }
-    Text("Токены за сессию: распознавание ${usage.speechTokens}, подсказки ${usage.hintTokens}.", style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-fun RecognitionModelPicker() {
-    val context = LocalContext.current
-    val cloud = remember { CloudSpeechRuntime.get(context) }
-    if (!cloud.available) return
-    val usage by CloudSpeechRuntime.state.collectAsStateWithLifecycle()
-    Text("Модель распознавания")
-    cloud.recognitionModels.forEach { model ->
-        OutlinedButton(onClick = { CloudSpeechRuntime.selectModel(model) }) {
-            Text(if (model == usage.model) "Выбрана $model" else model)
-        }
     }
 }
 
@@ -134,8 +100,7 @@ fun ComparisonScreen(compare: ComparisonViewModel, hearing: HearingViewModel, on
     RecognitionStatus()
     when (state.phase) {
         ComparisonPhase.IDLE -> {
-            Text("Прочитайте контрольный текст вслух с рабочего расстояния. На это есть одна минута. Одна и та же запись пройдёт через GigaChat и через телефон.")
-            RecognitionModelPicker()
+            Text("Прочитайте контрольный текст вслух с рабочего расстояния. На это есть одна минута. Запись распознает телефон.")
             Button(
                 enabled = hearingState.modelsReady,
                 onClick = {

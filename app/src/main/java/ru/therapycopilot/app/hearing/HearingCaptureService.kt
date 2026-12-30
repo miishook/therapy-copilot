@@ -117,7 +117,7 @@ class HearingCaptureService : Service() {
     }
 
     private fun liveLoop(engine: SherpaEngine, record: AudioRecord, mode: CaptureMode, keepContext: Boolean) {
-        val live = LiveSpeech(this, engine, mode, keepContext)
+        val live = LiveSpeech(engine, mode, keepContext)
         val channels = record.channelCount.coerceAtLeast(1)
         val buffer = ShortArray(512 * channels)
         var lastSpeaking = false

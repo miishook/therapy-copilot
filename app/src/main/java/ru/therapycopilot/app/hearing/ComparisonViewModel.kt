@@ -26,9 +26,8 @@ data class ComparisonState(
     val summary: String = "",
 )
 
-/** Quality test: one minute of reading goes through the same recognizer cuts, GigaChat and phone. */
+/** Quality test: one minute of reading goes through the same cuts and the phone recognizer. */
 class ComparisonViewModel(application: Application) : AndroidViewModel(application) {
-    private val cloud = CloudSpeechRuntime.get(application)
     private val _state = MutableStateFlow(ComparisonState())
     val state: StateFlow<ComparisonState> = _state
     private val lock = Any()
@@ -112,32 +111,24 @@ class ComparisonViewModel(application: Application) : AndroidViewModel(applicati
             buffer.clear()
             if (cuts.isEmpty()) throw CheckError("В записи не найдено речи.")
             val pieces = cuts.map { it.samples }
-            val recognizer = SpeechModule.recognizer(app, loaded)
-            val model = CloudSpeechRuntime.state.value.model
-            val phoneRun = SpeechComparison.run("На телефоне", pieces, { SystemClock.elapsedRealtime() }, { current.cancelled }) {
-                recognizer.recognizeOnPhone(it)
-            }
+            val recognizer = SpeechModule.recognizer(loaded)
             val lines = ArrayList<String>()
-            var tokens = 0
-            var fallbacks = 0
             var index = 0
-            val cloudRun = SpeechComparison.run(
-                model, pieces, { SystemClock.elapsedRealtime() }, { current.cancelled },
-                progress = { n -> update(current) { it.copy(status = "GigaChat: кусок $n из ${pieces.size}") } },
+            val phoneRun = SpeechComparison.run(
+                "На телефоне", pieces, { SystemClock.elapsedRealtime() }, { current.cancelled },
+                progress = { n -> update(current) { it.copy(status = "Телефон: кусок $n из ${pieces.size}") } },
             ) { piece ->
                 val started = SystemClock.elapsedRealtime()
                 val result = recognizer.recognize(piece) { current.cancelled }
                 if (current.cancelled) throw CloudSpeechCancelled()
-                tokens += result.tokens ?: 0
-                if (result.onPhone) fallbacks++
-                lines += "Кусок ${++index}: " + SpeechModule.note(SystemClock.elapsedRealtime() - started, result.tokens, result.fallback)
+                lines += "Кусок ${++index}: " + SpeechModule.note(SystemClock.elapsedRealtime() - started)
                 result.text
             }
-            val (scored, used) = SpeechComparison.score(ComparisonScript.text, listOf(phoneRun, cloudRun), timeUp)
+            val (scored, used) = SpeechComparison.score(ComparisonScript.text, listOf(phoneRun), timeUp)
             val words = WordErrorRate.normalize(ComparisonScript.text).size
             val partial = if (used < words) "Минута закончилась раньше текста, поэтому оценка по первым $used словам из $words.\n" else ""
-            val summary = "${partial}Кусков речи: ${cuts.size}. Токены GigaChat: $tokens. Кусков распознано на телефоне: $fallbacks.\n" +
-                lines.joinToString("\n") + "\n" + details.lines().take(2).joinToString("\n") + "\n" + cloud.warning()
+            val summary = "${partial}Кусков речи: ${cuts.size}.\n" +
+                lines.joinToString("\n") + "\n" + details.lines().take(2).joinToString("\n")
             update(current) { ComparisonState(runs = scored, summary = summary.trim()) }
         } finally {
             buffer.clear()

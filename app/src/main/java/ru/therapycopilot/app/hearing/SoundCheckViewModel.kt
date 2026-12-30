@@ -168,17 +168,15 @@ class SoundCheckViewModel(application: Application) : AndroidViewModel(applicati
         var pieces = emptyList<ru.therapycopilot.speech.SpeechPiece>()
         try {
             pieces = SpeechModule.cut(engine, buffer, bySpeaker = false)
-            val recognizer = SpeechModule.recognizer(app, engine)
+            val recognizer = SpeechModule.recognizer(engine)
             val lines = ArrayList<String>()
-            var tokens = 0
             for (piece in pieces) {
                 if (current.cancelled) break
                 val started = SystemClock.elapsedRealtime()
                 val result = recognizer.recognize(piece.samples) { current.cancelled }
                 if (current.cancelled) break
-                tokens += result.tokens ?: 0
-                lines += result.text.ifBlank { "…" } + "\n" + SpeechModule.note(SystemClock.elapsedRealtime() - started, result.tokens, result.fallback)
-                update(current) { it.copy(transcript = lines.joinToString("\n\n") + "\n\nТокены: $tokens") }
+                lines += result.text.ifBlank { "…" } + "\n" + SpeechModule.note(SystemClock.elapsedRealtime() - started)
+                update(current) { it.copy(transcript = lines.joinToString("\n\n")) }
             }
             if (pieces.isEmpty()) update(current) { it.copy(transcript = "Речи не найдено.") }
             finish(current, if (current.cancelled) "Распознавание остановлено." else "Запись проиграна и распознана.")

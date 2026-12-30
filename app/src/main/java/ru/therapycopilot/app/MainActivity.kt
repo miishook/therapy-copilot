@@ -26,13 +26,9 @@ import ru.therapycopilot.app.hearing.SoundCheckViewModel
 import ru.therapycopilot.app.ui.ComparisonScreen
 import ru.therapycopilot.app.ui.HearingApp
 import ru.therapycopilot.app.ui.SoundCheckScreen
-import ru.therapycopilot.app.ui.StandApp
 import ru.therapycopilot.app.ui.TherapyTheme
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: StandViewModel by viewModels {
-        StandViewModel.factory(applicationContext)
-    }
     private val hearingViewModel: HearingViewModel by viewModels()
     private val comparisonViewModel: ComparisonViewModel by viewModels()
     private val soundCheckViewModel: SoundCheckViewModel by viewModels()
@@ -43,7 +39,6 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             TherapyTheme {
-                var hearing by remember { mutableStateOf(false) }
                 var comparison by remember { mutableStateOf(false) }
                 var soundCheck by remember { mutableStateOf(false) }
                 var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
@@ -74,7 +69,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                } else if (hearing) {
+                } else {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier
@@ -87,21 +82,11 @@ class MainActivity : ComponentActivity() {
                                 viewModel = hearingViewModel,
                                 screenshotsAllowed = screenshotsAllowed,
                                 onScreenshotsAllowed = setScreenshots,
-                                onBackToStand = { hearing = false },
                                 onOpenSoundCheck = { soundCheck = true },
                                 onOpenComparison = { comparison = true },
                             )
                         }
                     }
-                } else {
-                    StandApp(
-                        viewModel = viewModel,
-                        screenshotsAllowed = screenshotsAllowed,
-                        onScreenshotsAllowed = setScreenshots,
-                        onOpenHearing = { hearing = true },
-                        onOpenSoundCheck = { soundCheck = true },
-                        onOpenComparison = { comparison = true },
-                    )
                 }
             }
         }
