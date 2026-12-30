@@ -16,8 +16,8 @@ android {
         applicationId = "ru.therapycopilot.app.lab"
         minSdk = 31
         targetSdk = 36
-        versionCode = 44
-        versionName = "0.13.5-speechkit-audit"
+        versionCode = 45
+        versionName = "0.14.0-gigaam"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

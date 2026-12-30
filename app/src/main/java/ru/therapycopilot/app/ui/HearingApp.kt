@@ -44,6 +44,7 @@ fun HearingApp(
     onOpenComparison: () -> Unit = {},
     onOpenCheck: () -> Unit = {},
     onOpenSession: () -> Unit = {},
+    onOpenGigaam: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -121,6 +122,7 @@ fun HearingApp(
                     OutlinedButton(onClick = onOpenSoundCheck, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Проверка звука") }
                     OutlinedButton(onClick = onOpenComparison, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Тест качества распознавания") }
                     OutlinedButton(onClick = onOpenCheck, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("Проверка записи") }
+                    OutlinedButton(onClick = onOpenGigaam, enabled = !state.live.recording, modifier = Modifier.fillMaxWidth()) { Text("GigaAM — локальное распознавание") }
                     RecognitionStatus(viewModel)
                 }
             }

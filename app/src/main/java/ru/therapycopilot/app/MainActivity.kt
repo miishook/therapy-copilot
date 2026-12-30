@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private val soundCheckViewModel: SoundCheckViewModel by viewModels()
     private val checkViewModel: CheckViewModel by viewModels()
     private val sessionViewModel: SessionViewModel by viewModels()
+    private val gigaamViewModel: ru.therapycopilot.app.hearing.GigaamViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             TherapyTheme {
                 var comparison by remember { mutableStateOf(false) }
+                var gigaam by remember { mutableStateOf(false) }
                 var soundCheck by remember { mutableStateOf(false) }
                 var fileCheck by remember { mutableStateOf(false) }
                 var session by remember { mutableStateOf(false) }
@@ -70,7 +72,7 @@ class MainActivity : ComponentActivity() {
                         sessionScroll.animateScrollTo(sessionScroll.maxValue)
                     }
                 }
-                if (soundCheck || comparison || fileCheck || session) {
+                if (soundCheck || comparison || fileCheck || session || gigaam) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(
                             modifier = Modifier
@@ -85,6 +87,8 @@ class MainActivity : ComponentActivity() {
                                 CheckScreen(checkViewModel, hearingViewModel, onBack = { fileCheck = false })
                             } else if (session) {
                                 SessionScreen(sessionViewModel, hearingViewModel, onBack = { session = false })
+                            } else if (gigaam) {
+                                ru.therapycopilot.app.ui.GigaamScreen(gigaamViewModel, onBack = { gigaam = false })
                             } else {
                                 SoundCheckScreen(soundCheckViewModel, hearingViewModel, onBack = { soundCheck = false })
                             }
@@ -107,6 +111,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenComparison = { comparison = true },
                                 onOpenCheck = { fileCheck = true },
                                 onOpenSession = { session = true },
+                                onOpenGigaam = { gigaam = true },
                             )
                         }
                     }
