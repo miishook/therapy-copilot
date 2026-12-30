@@ -16,6 +16,7 @@ data class SessionUiState(
     val transcript: TranscriptLiveState = TranscriptLiveState(),
     val openSession: Boolean = false,
     val message: String = "",
+    val speechTokens: Int = 0,
 )
 
 class SessionViewModel(application: Application) : AndroidViewModel(application) {
@@ -32,7 +33,10 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             TranscriptRuntime.state.collect { transcript ->
-                _state.value = _state.value.copy(transcript = transcript)
+                _state.value = _state.value.copy(
+                    transcript = transcript,
+                    speechTokens = CloudSpeechRuntime.state.value.speechTokens,
+                )
             }
         }
     }
@@ -48,7 +52,12 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                 status = if (snap?.open == true && !it.recording) "Есть незавершённая запись. Её можно продолжить." else it.status,
             )
         }
-        _state.value = _state.value.copy(openSession = snap?.open == true, live = SessionRuntime.state.value)
+        CloudSpeechRuntime.get(getApplication())
+        _state.value = _state.value.copy(
+            openSession = snap?.open == true,
+            live = SessionRuntime.state.value,
+            speechTokens = CloudSpeechRuntime.state.value.speechTokens,
+        )
         if (snap != null && snap.chunks.isNotEmpty()) {
             ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), TranscriptService::class.java))
         }

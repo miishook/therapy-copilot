@@ -5,6 +5,7 @@ data class TranscriptLine(
     val atSamples: Long,
     val role: String,
     val text: String,
+    val note: String = "",
 )
 
 data class TranscriptSnapshot(
@@ -24,22 +25,28 @@ object TranscriptJournal {
         var chunk = ""
         var at = 0L
         var role = "неясно"
+        var note = ""
         for (line in text.lineSequence()) {
             when {
                 line.startsWith("done=") -> done += line.substringAfter("done=")
                 line.startsWith("at=") -> at = line.substringAfter("at=").toLongOrNull() ?: 0L
                 line.startsWith("chunk=") -> chunk = line.substringAfter("chunk=")
                 line.startsWith("role=") -> role = line.substringAfter("role=")
+                line.startsWith("note=") -> note = line.substringAfter("note=")
                 line.startsWith("samples=") -> samples += line.substringAfter("samples=").toLongOrNull() ?: 0L
-                line.startsWith("text=") -> lines += TranscriptLine(chunk, at, role, line.substringAfter("text="))
+                line.startsWith("text=") -> {
+                    lines += TranscriptLine(chunk, at, role, line.substringAfter("text="), note)
+                    note = ""
+                }
             }
         }
         return TranscriptSnapshot(done, lines, samples)
     }
 
-    fun add(text: String, chunk: String, atSamples: Long, samples: Int, role: String, spoken: String): String {
+    fun add(text: String, chunk: String, atSamples: Long, samples: Int, role: String, spoken: String, note: String = ""): String {
         val safe = spoken.replace('\n', ' ').replace('\r', ' ').trim()
-        return text.trimEnd() + "\ndone=$chunk\nat=$atSamples\nchunk=$chunk\nsamples=$samples\nrole=$role\ntext=$safe\n"
+        val mark = note.replace('\n', ' ').trim()
+        return text.trimEnd() + "\ndone=$chunk\nat=$atSamples\nchunk=$chunk\nsamples=$samples\nrole=$role\nnote=$mark\ntext=$safe\n"
     }
 
     fun nextChunk(sessionChunks: List<String>, done: List<String>): String? =

@@ -104,6 +104,7 @@ fun HearingApp(
                     ) { Text("Запись сессии") }
                 }
             }
+            SberKeyCard()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Подготовка", style = MaterialTheme.typography.titleMedium)
@@ -224,6 +225,42 @@ fun MicPicker(viewModel: HearingViewModel, enabled: Boolean) {
     }
     state.selectedInput?.let { selected ->
         Text("Сейчас выбран: ${InputPolicy.title(selected.name, selected.type)}")
+    }
+}
+
+@Composable
+private fun SberKeyCard() {
+    val context = LocalContext.current
+    val store = remember { ru.therapycopilot.app.KeystoreSecretStore(context) }
+    var key by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(store.readKey() != null) }
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Ключ GigaChat", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (saved) "Ключ сохранён. Расшифровка сессии идёт через GigaChat." else "Без ключа сессия расшифруется на телефоне.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Ключ авторизации") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            )
+            Button(
+                onClick = {
+                    val trimmed = key.trim()
+                    if (trimmed.isEmpty()) return@Button
+                    store.writeKey(trimmed, persistEncrypted = true)
+                    ru.therapycopilot.app.hearing.CloudSpeechRuntime.get(context)
+                    ru.therapycopilot.app.LabGigaChat.keyChanged()
+                    key = ""
+                    saved = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Сохранить ключ") }
+        }
     }
 }
 
