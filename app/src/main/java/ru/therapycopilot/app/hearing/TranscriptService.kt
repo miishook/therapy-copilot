@@ -35,13 +35,20 @@ class TranscriptService : Service() {
 
     override fun onDestroy() {
         running = false
-        worker?.join(5_000)
+        worker?.join(20_000)
         super.onDestroy()
     }
 
     private fun loop() {
         if (RecognitionSettings(this).engine() == RecognitionEngine.YANDEX) {
             YandexTranscriptRunner(this).run { running }
+            running = false
+            TranscriptRuntime.update { it.copy(running = false) }
+            stopSelf()
+            return
+        }
+        if (RecognitionSettings(this).engine() == RecognitionEngine.GIGAAM) {
+            GigaamLiveRunner(this).run { running }
             running = false
             TranscriptRuntime.update { it.copy(running = false) }
             stopSelf()
@@ -157,7 +164,13 @@ class TranscriptService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Расшифровка", NotificationManager.IMPORTANCE_LOW))
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Идёт расшифровка")
-            .setContentText("Звук для расшифровки отправляется в GigaChat.")
+            .setContentText(
+                if (RecognitionSettings(this).engine() == RecognitionEngine.GIGAAM) {
+                    "Звук расшифровывается на телефоне."
+                } else {
+                    "Звук для расшифровки отправляется в GigaChat."
+                },
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()

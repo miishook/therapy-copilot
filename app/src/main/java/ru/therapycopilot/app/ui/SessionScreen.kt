@@ -258,6 +258,7 @@ private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine):
     ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Звук для расшифровки отправляется в Yandex SpeechKit. Текст подсказки позже уйдёт в GigaChat только по кнопке."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
+    ru.therapycopilot.app.hearing.RecognitionEngine.GIGAAM -> "Звук расшифровывается на телефоне через GigaAM и никуда не отправляется."
 }
 
 private fun countText(value: Int, live: Boolean): String = if (!live && value == 0) "нет данных" else value.toString()
@@ -292,6 +293,17 @@ private fun technicalReport(state: ru.therapycopilot.app.hearing.TranscriptLiveS
         "после_обработки=${state.processedLines}",
         "события=${state.eventTrace.ifBlank { "нет данных" }}",
         "аудио_с=${state.audioSeconds}",
+        "загрузка_мс=${state.modelLoadMs}",
+        "обработано_с=${state.processedSeconds}",
+        "очередь_с=${state.unsentSeconds}",
+        "partial_распознавание_мс=${state.partialMs}",
+        "final_распознавание_мс=${state.finalMs}",
+        "фрагменты=${state.finalCount}",
+        "слова=${state.words}",
+        "память_мб=${state.memoryMb}",
+        "тепло=${state.thermal.ifBlank { "нет данных" }}",
+        "пропуски=${state.skippedSamples}",
+        "ошибки=${state.errors}",
         speechkitSettingsLine(),
         state.report,
         state.experiment.report,
@@ -378,4 +390,5 @@ private fun engineLine(engine: ru.therapycopilot.app.hearing.RecognitionEngine, 
     ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Расшифровка идёт через Yandex SpeechKit."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Токены за расшифровку: $tokens. Звук отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Расшифровка идёт на телефоне."
+    ru.therapycopilot.app.hearing.RecognitionEngine.GIGAAM -> "Расшифровка идёт на телефоне через GigaAM."
 }

@@ -50,12 +50,15 @@ class SessionCaptureService : Service() {
             userPaused = true
             pausedReason = "пауза"
             StreamAudioBus.active = false
+            GigaamLiveBus.active = false
             publish(SessionFiles(this), "Запись приостановлена.")
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CONTINUE) {
             userPaused = false
-            StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.YANDEX
+            val engine = RecognitionSettings(this).engine()
+            StreamAudioBus.active = engine == RecognitionEngine.YANDEX
+            GigaamLiveBus.active = engine == RecognitionEngine.GIGAAM
             publish(SessionFiles(this), "Идёт запись сессии. Можно погасить экран.")
             return START_NOT_STICKY
         }
@@ -86,8 +89,11 @@ class SessionCaptureService : Service() {
         running = true
         userStop = false
         pausedReason = null
+        val engine = RecognitionSettings(this).engine()
         StreamAudioBus.reset()
-        StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.YANDEX
+        StreamAudioBus.active = engine == RecognitionEngine.YANDEX
+        GigaamLiveBus.reset(bound.snapshot()?.samples ?: 0L)
+        GigaamLiveBus.active = engine == RecognitionEngine.GIGAAM
         watchCalls()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
@@ -165,6 +171,8 @@ class SessionCaptureService : Service() {
                     live[i * 2 + 1] = (value shr 8).toByte()
                 }
                 StreamAudioBus.offer(live)
+                GigaamLiveBus.offer(live, rms)
+                SessionRuntime.update { it.copy(level = (rms / 8_000.0).toFloat().coerceIn(0f, 1f)) }
                 live.fill(0)
                 buffer.fill(0)
                 if (SessionPortion.shouldFlush(pending.size() / 2, silentTail)) {
@@ -187,6 +195,7 @@ class SessionCaptureService : Service() {
             close(record)
             pending.reset()
             StreamAudioBus.active = false
+            GigaamLiveBus.active = false
             running = false
             SessionRuntime.update { it.copy(recording = false, paused = false) }
         }

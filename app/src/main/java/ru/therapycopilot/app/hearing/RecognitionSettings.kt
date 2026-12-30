@@ -7,6 +7,7 @@ enum class RecognitionEngine(val id: String, val title: String) {
     YANDEX("yandex", "Yandex SpeechKit"),
     GIGACHAT("gigachat", "GigaChat"),
     LOCAL("local", "Телефон"),
+    GIGAAM("gigaam", "GigaAM — локальное распознавание (экспериментальный)"),
 }
 
 class RecognitionSettings(context: Context) {
