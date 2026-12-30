@@ -27,7 +27,7 @@ object DiarizationPass {
             MeetingSpeakers.refineStatus = "нет модели голоса"
             return
         }
-        val files = SessionFiles(context)
+        val files = SessionFiles(context, SessionFiles(context).id())
         val lines = TranscriptJournal.parse(files.transcriptText()).lines.filter { it.text.isNotBlank() || it.note.isNotBlank() }
         if (lines.none { it.text.isNotBlank() }) {
             MeetingSpeakers.refineStatus = "нет реплик"

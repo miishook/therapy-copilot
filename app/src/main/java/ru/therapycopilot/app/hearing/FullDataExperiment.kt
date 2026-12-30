@@ -84,7 +84,7 @@ object FullDataExperiment {
             fail("Нет API-ключа Yandex SpeechKit.", "NO_KEY")
             return
         }
-        val files = SessionFiles(context)
+        val files = SessionFiles(context, SessionFiles(context).id())
         val audio = readPrefix(files, SpeechkitProto.FULL_DATA_SECONDS * SpeechkitProto.SAMPLE_RATE)
         if (audio.pcm.size < SpeechkitProto.SAMPLE_RATE * 2) {
             fail("В сохранённой записи слишком мало звука.", "SHORT_AUDIO")

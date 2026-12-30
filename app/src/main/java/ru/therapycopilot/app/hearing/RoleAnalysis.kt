@@ -40,7 +40,7 @@ object RoleAnalysis {
     }
 
     private fun label(context: Context, finishing: Boolean) {
-        val files = SessionFiles(context)
+        val files = SessionFiles(context, SessionFiles(context).id())
         val snapshot = TranscriptJournal.parse(files.transcriptText()).lines.filter { it.text.isNotBlank() }
         if (snapshot.isEmpty()) return
         TranscriptRuntime.update { it.copy(status = "Определяю участников разговора…") }

@@ -58,7 +58,7 @@ class YandexTranscriptRunner(private val context: Context) {
 
     fun run(stillRunning: () -> Boolean) {
         val settings = RecognitionSettings(context)
-        val files = SessionFiles(context)
+        val files = SessionFiles(context, SessionFiles(context).id())
         live.restore(TranscriptJournal.parse(files.transcriptText()).lines, 0L)
         startVoiceWorker(files)
         val grpc = SpeechkitGrpc()
