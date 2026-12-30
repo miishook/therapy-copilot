@@ -13,29 +13,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ru.therapycopilot.app"
+        applicationId = "ru.therapycopilot.app.lab"
         minSdk = 31
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.4.5-gigaspeech"
+        versionCode = 23
+        versionName = "0.5.0-supervisor"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
-    }
-
-    flavorDimensions += "channel"
-    productFlavors {
-        create("offline") {
-            dimension = "channel"
-            applicationIdSuffix = ".offline"
-            versionNameSuffix = "-offline"
-            buildConfigField("boolean", "LAB", "false")
-        }
-        create("lab") {
-            dimension = "channel"
-            applicationIdSuffix = ".lab"
-            versionNameSuffix = "-lab"
-            buildConfigField("boolean", "LAB", "true")
         }
     }
 
@@ -78,8 +62,7 @@ dependencies {
     implementation(project(":speech"))
     implementation(project(":audio-out"))
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
-    implementation(files("libs/piper-phonemize-1.6.1.aar"))
-    "labImplementation"(project(":gigachat"))
+    implementation(project(":gigachat"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

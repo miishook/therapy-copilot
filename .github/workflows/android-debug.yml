@@ -31,64 +31,42 @@ jobs:
       - name: JVM tests
         run: ./gradlew :hint-core:test :gigachat:test :speech:test :audio-out:test --stacktrace
 
-      - name: Assemble debug APKs
-        run: ./gradlew :app:assembleOfflineDebug :app:assembleLabDebug --stacktrace
+      - name: Assemble debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Check stable debug signature
         run: |
-          LAB=$(find app/build/outputs/apk/lab/debug -name "*.apk" | head -n 1)
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | head -n 1)
           EXPECTED=$(keytool -list -v -keystore app/debug.keystore -alias androiddebugkey -storepass android | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
-          ACTUAL=$("$APKSIGNER" verify --print-certs "$LAB" | awk '/SHA-256 digest:/{print $NF; exit}')
+          ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | awk '/SHA-256 digest:/{print $NF; exit}')
           echo "expected=$EXPECTED"
           echo "actual=$ACTUAL"
           if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
-            echo "lab APK must be signed with the committed debug keystore"
+            echo "APK must be signed with the committed debug keystore"
             exit 1
           fi
 
-      - name: Check manifests
+      - name: Check manifest
         run: |
-          OFFLINE=$(find app/build/outputs/apk/offline/debug -name "*.apk" | head -n 1)
-          LAB=$(find app/build/outputs/apk/lab/debug -name "*.apk" | head -n 1)
-          echo "offline=$OFFLINE"
-          echo "lab=$LAB"
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "apk=$APK"
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | head -n 1)
-          "$AAPT" dump permissions "$OFFLINE" | tee /tmp/offline-perms.txt
-          "$AAPT" dump permissions "$LAB" | tee /tmp/lab-perms.txt
-          if grep -q "android.permission.INTERNET" /tmp/offline-perms.txt; then
-            echo "offline APK must not request INTERNET"
-            exit 1
-          fi
-          if ! grep -q "android.permission.INTERNET" /tmp/lab-perms.txt; then
-            echo "lab APK must request INTERNET"
-            exit 1
-          fi
-          if ! grep -q "android.permission.RECORD_AUDIO" /tmp/offline-perms.txt; then
-            echo "offline APK must request microphone"
-            exit 1
-          fi
-          if ! grep -q "android.permission.RECORD_AUDIO" /tmp/lab-perms.txt; then
-            echo "lab APK must request microphone"
-            exit 1
-          fi
-          if ! grep -q "android.permission.BLUETOOTH_CONNECT" /tmp/offline-perms.txt; then
-            echo "offline APK must request Bluetooth connect to list headsets"
-            exit 1
-          fi
-          if ! grep -q "android.permission.BLUETOOTH_CONNECT" /tmp/lab-perms.txt; then
-            echo "lab APK must request Bluetooth connect to list headsets"
+          "$AAPT" dump permissions "$APK" | tee /tmp/perms.txt
+          "$AAPT" dump badging "$APK" | head -n 1
+          for permission in INTERNET RECORD_AUDIO BLUETOOTH_CONNECT; do
+            if ! grep -q "android.permission.$permission" /tmp/perms.txt; then
+              echo "APK must request $permission"
+              exit 1
+            fi
+          done
+          if ! "$AAPT" dump badging "$APK" | head -n 1 | grep -q "name='ru.therapycopilot.app.lab'"; then
+            echo "APK must keep the application id of the installed Lab app"
             exit 1
           fi
 
-      - name: Upload offline APK
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: therapy-offline-debug
-          path: app/build/outputs/apk/offline/debug/*.apk
-
-      - name: Upload lab APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: therapy-lab-debug
-          path: app/build/outputs/apk/lab/debug/*.apk
+          name: therapy-copilot-debug
+          path: app/build/outputs/apk/debug/*.apk

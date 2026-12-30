@@ -22,7 +22,7 @@ import ru.therapycopilot.speech.CalibrationScript
 import ru.therapycopilot.speech.HeardRole
 import ru.therapycopilot.speech.RoleThresholds
 
-enum class HearingScreen { HOME, ENROLL, CALIBRATE, LISTEN, CUE }
+enum class HearingScreen { HOME, ENROLL, CALIBRATE, LISTEN }
 
 data class HearingUiState(
     val screen: HearingScreen = HearingScreen.HOME,

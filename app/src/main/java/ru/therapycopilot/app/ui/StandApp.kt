@@ -47,7 +47,6 @@ fun StandApp(
     screenshotsAllowed: Boolean = false,
     onScreenshotsAllowed: (Boolean) -> Unit = {},
     onOpenHearing: () -> Unit = {},
-    onOpenMeeting: () -> Unit = {},
     onOpenSoundCheck: () -> Unit = {},
     onOpenComparison: () -> Unit = {},
 ) {
@@ -66,7 +65,7 @@ fun StandApp(
                 Text("Текст отправляется в GigaChat. Только вымышленные диалоги", color = MaterialTheme.colorScheme.error)
             }
             when (state.screen) {
-                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenMeeting, onOpenSoundCheck, onOpenComparison)
+                StandScreen.HOME -> HomeScreen(viewModel, state, screenshotsAllowed, onScreenshotsAllowed, onOpenHearing, onOpenSoundCheck, onOpenComparison)
                 StandScreen.DIALOG -> DialogScreen(viewModel, state)
                 StandScreen.SUMMARY -> SummaryScreen(viewModel, state)
                 StandScreen.SETTINGS -> SettingsScreen(viewModel, state)
@@ -83,15 +82,13 @@ private fun HomeScreen(
     screenshotsAllowed: Boolean,
     onScreenshotsAllowed: (Boolean) -> Unit,
     onOpenHearing: () -> Unit,
-    onOpenMeeting: () -> Unit,
     onOpenSoundCheck: () -> Unit,
     onOpenComparison: () -> Unit,
 ) {
     Text("Стенд", style = MaterialTheme.typography.headlineSmall)
     OutlinedButton(onClick = onOpenHearing) { Text("Открыть слух") }
-    OutlinedButton(onClick = onOpenMeeting) { Text("Ролевая встреча") }
     OutlinedButton(onClick = onOpenSoundCheck) { Text("Проверка звука") }
-    if (state.cloud.available) OutlinedButton(onClick = onOpenComparison) { Text("Тест качества распознавания") }
+    OutlinedButton(onClick = onOpenComparison) { Text("Тест качества распознавания") }
     OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
         Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
     }

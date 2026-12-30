@@ -20,14 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.ComparisonViewModel
 import ru.therapycopilot.app.hearing.HearingViewModel
 import ru.therapycopilot.app.hearing.SoundCheckViewModel
-import ru.therapycopilot.app.meeting.MeetingViewModel
 import ru.therapycopilot.app.ui.ComparisonScreen
 import ru.therapycopilot.app.ui.HearingApp
-import ru.therapycopilot.app.ui.MeetingScreen
 import ru.therapycopilot.app.ui.SoundCheckScreen
 import ru.therapycopilot.app.ui.StandApp
 import ru.therapycopilot.app.ui.TherapyTheme
@@ -37,8 +34,6 @@ class MainActivity : ComponentActivity() {
         StandViewModel.factory(applicationContext)
     }
     private val hearingViewModel: HearingViewModel by viewModels()
-    private val cueViewModel: CueViewModel by viewModels()
-    private val meetingViewModel: MeetingViewModel by viewModels()
     private val comparisonViewModel: ComparisonViewModel by viewModels()
     private val soundCheckViewModel: SoundCheckViewModel by viewModels()
 
@@ -49,7 +44,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             TherapyTheme {
                 var hearing by remember { mutableStateOf(false) }
-                var meeting by remember { mutableStateOf(false) }
                 var comparison by remember { mutableStateOf(false) }
                 var soundCheck by remember { mutableStateOf(false) }
                 var screenshotsAllowed by remember { mutableStateOf(screenshots.allowed()) }
@@ -80,23 +74,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                } else if (meeting) {
-                    Surface(modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            MeetingScreen(
-                                meetingViewModel = meetingViewModel,
-                                hearingViewModel = hearingViewModel,
-                                cueViewModel = cueViewModel,
-                                onBack = { meeting = false },
-                            )
-                        }
-                    }
                 } else if (hearing) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
@@ -108,16 +85,11 @@ class MainActivity : ComponentActivity() {
                         ) {
                             HearingApp(
                                 viewModel = hearingViewModel,
-                                cueViewModel = cueViewModel,
                                 screenshotsAllowed = screenshotsAllowed,
                                 onScreenshotsAllowed = setScreenshots,
                                 onBackToStand = { hearing = false },
                                 onOpenSoundCheck = { soundCheck = true },
                                 onOpenComparison = { comparison = true },
-                                onOpenMeeting = {
-                                    hearing = false
-                                    meeting = true
-                                },
                             )
                         }
                     }
@@ -127,23 +99,11 @@ class MainActivity : ComponentActivity() {
                         screenshotsAllowed = screenshotsAllowed,
                         onScreenshotsAllowed = setScreenshots,
                         onOpenHearing = { hearing = true },
-                        onOpenMeeting = { meeting = true },
                         onOpenSoundCheck = { soundCheck = true },
                         onOpenComparison = { comparison = true },
                     )
                 }
             }
         }
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (CueViewModel.cueScreenOpen &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
-        ) {
-            cueViewModel.requestCue()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 }

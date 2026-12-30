@@ -21,11 +21,6 @@ download \
   "$root/app/libs/sherpa-onnx-2.0.4.aar" \
   "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
 
-download \
-  "https://github.com/csukuangfj/piper-phonemize/releases/download/v1.6.1/piper-phonemize-1.6.1.aar" \
-  "$root/app/libs/piper-phonemize-1.6.1.aar" \
-  "e8cf1b31c85a199f3258144bc5c4c23b1ce942c3e5ed7fea7dd0d4227980e285"
-
 archive="$cache/giga-am-v2.tar.bz2"
 download \
   "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-giga-am-v2-russian-2025-04-19.tar.bz2" \
@@ -61,26 +56,5 @@ download \
   "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx" \
   "$assets/speaker.onnx" \
   "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
-
-tts_archive="$cache/vits-piper-ru_RU-denis-medium-int8.tar.bz2"
-download \
-  "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-denis-medium-int8.tar.bz2" \
-  "$tts_archive" \
-  "d710e29eb7854c42461d16d65d3cef753cc559639ca75806edc75ba71f23af66"
-
-tts_extract="$cache/tts"
-rm -rf "$tts_extract"
-mkdir -p "$tts_extract"
-tar -xjf "$tts_archive" -C "$tts_extract"
-tts_src="$tts_extract/vits-piper-ru_RU-denis-medium-int8"
-tts_assets="$assets/tts"
-rm -rf "$tts_assets"
-mkdir -p "$tts_assets"
-cp -a "$tts_src/." "$tts_assets/"
-echo "17c2e7eb5c3876e62e0028549c3a91a344c658db2eb7a2f137bf0337b9342276  $tts_assets/ru_RU-denis-medium.onnx" | sha256sum -c
-echo "2619c1a9de1bcf928162f40c583caf39368cfd6b2340c7bcad51dc634411ec36  $tts_assets/tokens.txt" | sha256sum -c
-echo "f0f6181bbbf9e53cd1e8f9d26bde8fc62119c4f78181948f961cb29866e5e585  $tts_assets/espeak-ng-data/ru_dict" | sha256sum -c
-echo "886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6  $tts_assets/espeak-ng-data/phontab" | sha256sum -c
-grep -q "License: CC0" "$tts_assets/MODEL_CARD"
 
 echo "Speech dependencies are ready."
