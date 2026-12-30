@@ -48,6 +48,32 @@ class LiveTranscriptTest {
     }
 
     @Test
+    fun rawFinalDoesNotEraseNormalizedRefinement() {
+        val live = LiveTranscript()
+        live.showFinal("s1", 1, 0, 16_000, "неясно", "привет как дела")
+        assertTrue(live.refine("s1", 1, "Привет, как дела?"))
+        live.showFinal("s1", 1, 0, 16_000, "неясно", "привет как дела")
+        assertEquals("Привет, как дела?", live.finals().single().text)
+        live.restore(live.finals(), 16_000)
+        assertTrue(live.refine("s1", 1, "Привет, как дела?"))
+        assertEquals("Привет, как дела?", live.finals().single().text)
+    }
+
+    @Test
+    fun unknownSpeakersAreNotJoined() {
+        val lines = listOf(
+            TranscriptLine("live", 0, "неясно", "один", id = "a", endSamples = 8_000, speakerId = "UNKNOWN"),
+            TranscriptLine("live", 8_000, "неясно", "два", id = "b", endSamples = 16_000, speakerId = "UNKNOWN"),
+            TranscriptLine("live", 16_000, "неясно", "три", id = "c", endSamples = 24_000, speakerId = "SPEAKER_1"),
+            TranscriptLine("live", 24_000, "неясно", "четыре", id = "d", endSamples = 32_000, speakerId = "SPEAKER_1"),
+        )
+        val blocks = TranscriptView.blocks(lines)
+        assertEquals(3, blocks.size)
+        assertEquals("три четыре", blocks.last().text)
+        assertEquals(listOf("c", "d"), blocks.last().lineIds)
+    }
+
+    @Test
     fun thousandFinalsSurviveJournalRoundTrip() {
         val live = LiveTranscript()
         repeat(1000) { index ->

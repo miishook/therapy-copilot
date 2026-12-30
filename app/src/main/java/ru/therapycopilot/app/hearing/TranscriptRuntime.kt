@@ -50,6 +50,11 @@ data class TranscriptLiveState(
     val displayLagMs: Int = -1,
     val audioSeconds: Int = 0,
     val lastLineMs: Int = -1,
+    val refinementApplied: Int = 0,
+    val refinementMissed: Int = 0,
+    val normalizedSaved: Int = 0,
+    val normalizedRestored: Int = 0,
+    val liveSession: Boolean = false,
 )
 
 object TranscriptRuntime {

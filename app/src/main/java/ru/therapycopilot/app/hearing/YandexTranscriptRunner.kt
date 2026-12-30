@@ -50,8 +50,11 @@ class YandexTranscriptRunner(private val context: Context) {
     private var timedWords = 0
     private var savedCount = 0
     private var savedChars = 0
+    private var normalizedSaved = 0
     private var partialShownNanos = 0L
     private var displayLagMs = -1
+    private var refinementApplied = 0
+    private var refinementMissed = 0
 
     fun run(stillRunning: () -> Boolean) {
         val settings = RecognitionSettings(context)
@@ -275,7 +278,7 @@ class YandexTranscriptRunner(private val context: Context) {
 
     private fun finishSession(call: SpeechkitCall?, files: SessionFiles, engine: SherpaEngine?) {
         call?.finish()
-        val deadline = System.nanoTime() + 2_000_000_000L
+        val deadline = System.nanoTime() + 5_000_000_000L
         while (closed == null && System.nanoTime() < deadline) {
             drain(files, engine)
             Thread.sleep(40)
@@ -330,8 +333,11 @@ class YandexTranscriptRunner(private val context: Context) {
                 EventKind.FINAL_REFINEMENT -> {
                     refinementCount += 1
                     if (live.refine(incoming.sessionId, event.finalIndex, event.text)) {
+                        refinementApplied += 1
                         persist(files)
                         publish(TranscriptRuntime.state.value.status.ifBlank { "Yandex SpeechKit слушает поток." }, "активно")
+                    } else {
+                        refinementMissed += 1
                     }
                 }
                 EventKind.STATUS, EventKind.OTHER -> Unit
@@ -394,6 +400,7 @@ class YandexTranscriptRunner(private val context: Context) {
         }
         savedCount = merged.count { it.text.isNotBlank() }
         savedChars = merged.sumOf { it.text.length }
+        normalizedSaved = merged.count { it.rawText.isNotBlank() && it.text != it.rawText }
     }
 
     private fun publish(status: String, connection: String) {
@@ -451,6 +458,10 @@ class YandexTranscriptRunner(private val context: Context) {
                 displayLagMs = displayLagMs,
                 audioSeconds = ((SessionFiles(context).snapshot()?.samples ?: 0L) / 16_000L).toInt(),
                 lastLineMs = live.finals().maxOfOrNull { (it.endSamples * 1000L / 16_000L).toInt() } ?: -1,
+                refinementApplied = refinementApplied,
+                refinementMissed = refinementMissed,
+                normalizedSaved = normalizedSaved,
+                liveSession = true,
             )
         }
     }
