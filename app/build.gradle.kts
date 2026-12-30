@@ -16,8 +16,8 @@ android {
         applicationId = "ru.therapycopilot.app.lab"
         minSdk = 31
         targetSdk = 36
-        versionCode = 45
-        versionName = "0.14.0-gigaam"
+        versionCode = 46
+        versionName = "0.15.0-gigaam-live"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }

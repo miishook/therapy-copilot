@@ -226,13 +226,26 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         refresh()
     }
 
+    fun renameMeeting(id: String, title: String) {
+        if (title.isBlank()) return
+        files.rename(id, title)
+        refresh()
+    }
+
+    fun deleteMeeting(id: String) {
+        if (SessionRuntime.state.value.recording) return
+        if (files.id() == id) {
+            getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
+            MeetingSpeakers.reset()
+            SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
+            TranscriptRuntime.update { TranscriptLiveState() }
+        }
+        files.delete(id)
+        refresh()
+    }
+
     fun delete() {
         if (SessionRuntime.state.value.recording) return
-        getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
-        files.delete()
-        MeetingSpeakers.reset()
-        SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
-        TranscriptRuntime.update { TranscriptLiveState() }
-        refresh()
+        deleteMeeting(files.id())
     }
 }

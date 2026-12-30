@@ -40,30 +40,46 @@ import ru.therapycopilot.hint.model.Approach
 import ru.therapycopilot.hint.model.HintType
 import ru.therapycopilot.hint.model.SafetyCopy
 
+enum class ThemeMode(val title: String) { LIGHT("Светлая"), DARK("Тёмная"), SYSTEM("Как в системе") }
+
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF3E6B5A),
-    onPrimary = Color(0xFFF7F4EE),
-    primaryContainer = Color(0xFFD7E6DC),
-    onPrimaryContainer = Color(0xFF1C332B),
-    secondary = Color(0xFF8A6A45),
-    onSecondary = Color(0xFFFFFBF6),
-    secondaryContainer = Color(0xFFF0E4D4),
-    onSecondaryContainer = Color(0xFF3C2C1C),
-    background = Color(0xFFF6F3EE),
-    onBackground = Color(0xFF24302C),
-    surface = Color(0xFFFFFCF8),
-    onSurface = Color(0xFF24302C),
-    surfaceVariant = Color(0xFFE7EFE9),
-    onSurfaceVariant = Color(0xFF4E5C57),
-    outline = Color(0xFFC9D3CD),
-    error = Color(0xFF8C3A32),
-    onError = Color(0xFFFFF8F6),
+    primary = Color(0xFF176B62),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE6F3F0),
+    onPrimaryContainer = Color(0xFF172B2A),
+    secondary = Color(0xFF2F5D8C),
+    onSecondary = Color(0xFFFFFFFF),
+    background = Color(0xFFF7F8FA),
+    onBackground = Color(0xFF172B2A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF172B2A),
+    surfaceVariant = Color(0xFFE6F3F0),
+    onSurfaceVariant = Color(0xFF667785),
+    outline = Color(0xFFE5E9EC),
+    error = Color(0xFFD95454),
+    onError = Color(0xFFFFFFFF),
+)
+
+private val DarkColors = androidx.compose.material3.darkColorScheme(
+    primary = Color(0xFF8ED0C6),
+    onPrimary = Color(0xFF0E2422),
+    primaryContainer = Color(0xFF1C3C38),
+    onPrimaryContainer = Color(0xFFE6F3F0),
+    background = Color(0xFF121716),
+    onBackground = Color(0xFFF4F7F6),
+    surface = Color(0xFF1C2423),
+    onSurface = Color(0xFFF4F7F6),
+    onSurfaceVariant = Color(0xFFB7C3C8),
+    outline = Color(0xFF31403E),
+    error = Color(0xFFE57373),
+    onError = Color(0xFF2A1010),
 )
 
 @Composable
-fun TherapyTheme(content: @Composable () -> Unit) {
+fun TherapyTheme(mode: ThemeMode = ThemeMode.LIGHT, content: @Composable () -> Unit) {
+    val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && androidx.compose.foundation.isSystemInDarkTheme())
     MaterialTheme(
-        colorScheme = LightColors,
+        colorScheme = if (dark) DarkColors else LightColors,
         typography = Typography(
             headlineSmall = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
             titleMedium = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
