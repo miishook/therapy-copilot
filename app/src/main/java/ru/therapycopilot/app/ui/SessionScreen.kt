@@ -69,7 +69,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                 Text("Размер файлов: ${state.live.bytes / 1024} КБ.")
                 state.live.battery?.let { Text("Батарея: $it%.") }
                 if (state.live.gaps > 0) Text("Отметок разрыва: ${state.live.gaps}.")
-                Text("Отставание расшифровки: ${state.transcript.lagSeconds} с.")
+                Text("Отставание расшифровки: ${lagText(state.transcript.lagSeconds)}")
                 Text(engineLine(engine, state.speechTokens), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -83,7 +83,18 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Диагностика распознавания", style = MaterialTheme.typography.titleMedium)
                     Text("Движок: ${state.transcript.engine.ifBlank { engine.title }}")
                     Text("Соединение: ${state.transcript.connection.ifBlank { "нет данных" }}")
-                    Text("Задержка живого распознавания: ${state.transcript.lagSeconds} с")
+                    Text("Задержка живого распознавания: ${lagText(state.transcript.lagSeconds)}")
+                    Text("Задержка отправки: ${msText(state.transcript.sendLagMs)}")
+                    Text("Задержка partial: ${msText(state.transcript.firstPartialMs)}")
+                    Text("Задержка final: ${msText(state.transcript.finalLagMs)}")
+                    Text("Задержка показа: ${msText(state.transcript.displayLagMs)}")
+                    Text("Окончательных реплик: ${state.transcript.finalCount}")
+                    Text("Сохранённых реплик: ${state.transcript.savedLines}")
+                    Text("Восстановленных реплик: ${state.transcript.restoredLines}")
+                    Text("Символов после загрузки: ${state.transcript.loadedChars}")
+                    Text("Символов сохранено: ${state.transcript.savedChars}")
+                    Text("Длительность аудио: ${state.transcript.audioSeconds} с")
+                    Text("Последняя реплика: ${if (state.transcript.lastLineMs < 0) "нет данных" else "${state.transcript.lastLineMs} мс"}")
                     Text("Очередь: ${state.transcript.unsentSeconds} с")
                     Text("Поток: ${if (state.transcript.streamNumber == 0) "нет данных" else state.transcript.streamNumber}")
                     Text("Ошибок: ${state.transcript.errors}")
@@ -146,10 +157,12 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                             OutlinedButton(onClick = { session.correctSpeaker(line.id, "SPEAKER_2") }) { Text("Это спикер 2") }
                         }
                     }
-                    Text(
-                        line.text.ifBlank { "…" },
-                        color = if (line.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    )
+                    readableParagraphs(line.text).forEach { paragraph ->
+                        Text(
+                            paragraph.ifBlank { "…" },
+                            color = if (line.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     if (line.note.isNotBlank()) Text(line.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -225,6 +238,17 @@ private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine):
     ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Звук для расшифровки отправляется в Yandex SpeechKit. Текст подсказки позже уйдёт в GigaChat только по кнопке."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
+}
+
+private fun lagText(seconds: Int): String = if (seconds < 0) "нет данных" else "$seconds с"
+
+private fun msText(ms: Int): String = if (ms < 0) "нет данных" else "$ms мс"
+
+private fun readableParagraphs(text: String): List<String> {
+    val clean = text.trim()
+    if (clean.isEmpty()) return listOf("…")
+    val parts = clean.split(Regex("(?<=[.!?…])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+    return parts.ifEmpty { listOf(clean) }
 }
 
 private fun speakerTitle(speakerId: String): String = when (speakerId) {

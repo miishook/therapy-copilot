@@ -71,7 +71,7 @@ object RoleAnalysis {
                 }
                 val current = TranscriptJournal.parse(files.transcriptText()).lines
                 lines = RoleMarkup.apply(current, answer, versions)
-                files.writeTranscript(TranscriptJournal.writeAll(lines))
+                lines = files.saveTranscript(lines)
             }
             val unknown = lines.count { it.text.isNotBlank() && it.role == "неясно" }
             val status = if (unknown == 0) "Роли участников определены" else "Роли участников определены. Не определено: $unknown."

@@ -66,7 +66,11 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             TranscriptRuntime.update {
                 it.copy(
                     lines = transcript.lines.filter { line -> line.text.isNotBlank() },
-                    lagSeconds = TranscriptJournal.lagSeconds(snap.samples, transcript.samples),
+                    lagSeconds = -1,
+                    restoredLines = transcript.lines.count { line -> line.text.isNotBlank() },
+                    loadedChars = transcript.lines.sumOf { line -> line.text.length },
+                    audioSeconds = (snap.samples / 16_000L).toInt(),
+                    lastLineMs = transcript.lines.maxOfOrNull { (it.endSamples * 1000L / 16_000L).toInt() } ?: -1,
                 )
             }
         }
@@ -195,8 +199,8 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     private fun rewrite(change: (ru.therapycopilot.speech.TranscriptLine) -> ru.therapycopilot.speech.TranscriptLine) {
         val files = SessionFiles(getApplication())
         val lines = TranscriptJournal.parse(files.transcriptText()).lines.map(change)
-        files.writeTranscript(TranscriptJournal.writeAll(lines))
-        TranscriptRuntime.update { it.copy(lines = lines.filter { line -> line.text.isNotBlank() }) }
+        val saved = files.saveTranscript(lines)
+        TranscriptRuntime.update { it.copy(lines = saved.filter { line -> line.text.isNotBlank() }) }
     }
 
     fun correctRole(id: String, role: String) {
@@ -204,8 +208,8 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         val lines = TranscriptJournal.parse(files.transcriptText()).lines.map { line ->
             if (line.id == id) line.copy(role = TranscriptJournal.shownRole(role), manual = true, roleSource = "вручную") else line
         }
-        files.writeTranscript(TranscriptJournal.writeAll(lines))
-        TranscriptRuntime.update { it.copy(lines = lines.filter { line -> line.text.isNotBlank() }) }
+        val saved = files.saveTranscript(lines)
+        TranscriptRuntime.update { it.copy(lines = saved.filter { line -> line.text.isNotBlank() }) }
     }
 
     fun delete() {

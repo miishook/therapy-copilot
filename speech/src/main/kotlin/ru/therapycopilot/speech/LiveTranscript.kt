@@ -43,12 +43,22 @@ class LiveTranscript {
             if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
             return false
         }
-        val existing = finals.indexOfFirst { it.sessionId == sessionId && it.finalIndex == finalIndex }
+        val existing = finals.indexOfLast { it.sessionId == sessionId && it.finalIndex == finalIndex }
         if (existing >= 0) {
-            finals[existing].line = finals[existing].line.copy(text = clean, role = TranscriptJournal.shownRole(role), note = note)
-            if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
-            return false
+            val previous = finals[existing].line
+            val sameUtterance = atSamples <= previous.endSamples + 8_000
+            if (sameUtterance) {
+                finals[existing].line = previous.copy(
+                    text = clean,
+                    rawText = previous.rawText.ifBlank { previous.text },
+                    note = note,
+                    endSamples = maxOf(previous.endSamples, endSamples),
+                )
+                if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
+                return true
+            }
         }
+        val id = if (existing >= 0) "$sessionId-$finalIndex-$atSamples" else "$sessionId-$finalIndex"
         finals += Stored(
             sessionId,
             finalIndex,
@@ -58,11 +68,12 @@ class LiveTranscript {
                 TranscriptJournal.shownRole(role),
                 clean,
                 note,
-                id = "$sessionId-$finalIndex",
+                id = id,
                 endSamples = endSamples,
                 voiceRole = TranscriptJournal.shownRole(role),
                 roleSource = "",
                 speakerId = SpeakerTracker.UNKNOWN,
+                rawText = clean,
             ),
         )
         finals.sortBy { it.line.atSamples }
@@ -73,8 +84,14 @@ class LiveTranscript {
     fun refine(sessionId: String, finalIndex: Long, text: String): Boolean {
         val clean = text.trim()
         if (clean.isEmpty()) return false
-        val existing = finals.firstOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex } ?: return false
-        existing.line = existing.line.copy(text = clean, textVersion = existing.line.textVersion + 1)
+        val existing = finals.lastOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex }
+            ?: finals.lastOrNull { it.line.id == "$sessionId-$finalIndex" || it.line.id.startsWith("$sessionId-$finalIndex-") }
+            ?: return false
+        existing.line = existing.line.copy(
+            rawText = existing.line.rawText.ifBlank { existing.line.text },
+            text = clean,
+            textVersion = existing.line.textVersion + 1,
+        )
         return true
     }
 
@@ -107,7 +124,8 @@ class LiveTranscript {
     fun restore(lines: List<TranscriptLine>, processedEnd: Long) {
         finals.clear()
         lines.filter { !it.partial }.forEachIndexed { index, line ->
-            finals += Stored("restored", index.toLong(), line)
+            val id = line.id.ifBlank { "restored-$index" }
+            finals += Stored("restored", index.toLong(), line.copy(id = id))
         }
         partial = null
         lastFinalEnd = processedEnd

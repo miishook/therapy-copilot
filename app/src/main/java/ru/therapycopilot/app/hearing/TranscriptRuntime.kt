@@ -8,7 +8,7 @@ import ru.therapycopilot.speech.TranscriptLine
 data class TranscriptLiveState(
     val running: Boolean = false,
     val status: String = "",
-    val lagSeconds: Int = 0,
+    val lagSeconds: Int = -1,
     val lines: List<TranscriptLine> = emptyList(),
     val engine: String = "",
     val connection: String = "",
@@ -16,9 +16,9 @@ data class TranscriptLiveState(
     val unsentSeconds: Int = 0,
     val reconnects: Int = 0,
     val errors: Int = 0,
-    val sendLagMs: Int = 0,
-    val firstPartialMs: Int = 0,
-    val finalLagMs: Int = 0,
+    val sendLagMs: Int = -1,
+    val firstPartialMs: Int = -1,
+    val finalLagMs: Int = -1,
     val queueWaitMs: Int = 0,
     val streamNumber: Int = 0,
     val plannedRotations: Int = 0,
@@ -43,6 +43,13 @@ data class TranscriptLiveState(
     val shownLines: Int = 0,
     val longestLineMs: Int = 0,
     val experiment: ExperimentState = ExperimentState(),
+    val savedLines: Int = 0,
+    val savedChars: Int = 0,
+    val restoredLines: Int = 0,
+    val loadedChars: Int = 0,
+    val displayLagMs: Int = -1,
+    val audioSeconds: Int = 0,
+    val lastLineMs: Int = -1,
 )
 
 object TranscriptRuntime {

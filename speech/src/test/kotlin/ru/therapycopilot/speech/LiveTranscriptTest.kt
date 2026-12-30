@@ -38,4 +38,31 @@ class LiveTranscriptTest {
         live.showPartial(16_000, "")
         assertEquals("первая фраза", live.finals().single().text)
     }
+
+    @Test
+    fun reusedFinalIndexKeepsEarlierUtterance() {
+        val live = LiveTranscript()
+        live.showFinal("s1", 0, 0, 16_000, "неясно", "первая")
+        live.showFinal("s1", 0, 32_000, 48_000, "неясно", "вторая")
+        assertEquals(listOf("первая", "вторая"), live.finals().map { it.text })
+    }
+
+    @Test
+    fun thousandFinalsSurviveJournalRoundTrip() {
+        val live = LiveTranscript()
+        repeat(1000) { index ->
+            val at = index * 16_000L
+            live.showPartial(at, "черновик $index")
+            live.showFinal("s1", index.toLong(), at, at + 8_000, "неясно", "реплика $index")
+            if (index % 2 == 0) live.refine("s1", index.toLong(), "Реплика $index.")
+        }
+        val stored = TranscriptJournal.writeAll(live.finals())
+        val loaded = TranscriptJournal.parse(stored).lines
+        assertEquals(1000, loaded.size)
+        assertEquals("Реплика 0.", loaded.first().text)
+        assertEquals("реплика 0", loaded.first().rawText)
+        assertEquals(1000, TranscriptJournal.mergeKeeping(loaded, loaded.takeLast(3)).size)
+        val ninetyMinutes = 90L * 60L * 16_000L
+        assertEquals(90 * 60, (ninetyMinutes / 16_000L).toInt())
+    }
 }
