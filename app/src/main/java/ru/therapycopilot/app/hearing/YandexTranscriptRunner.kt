@@ -48,6 +48,10 @@ class YandexTranscriptRunner(private val context: Context) {
     private var finalCount = 0
     private var refinementCount = 0
     private var timedWords = 0
+    private var savedCount = 0
+    private var savedChars = 0
+    private var partialShownNanos = 0L
+    private var displayLagMs = -1
 
     fun run(stillRunning: () -> Boolean) {
         val settings = RecognitionSettings(context)
@@ -265,9 +269,8 @@ class YandexTranscriptRunner(private val context: Context) {
     private fun maybeCatchUp() {
         val behind = StreamAudioBus.capturedSamples - StreamAudioBus.sentSamples
         if (behind <= 8L * 16_000L) return
-        live.showGap(StreamAudioBus.sentSamples, "участок не успел уйти в распознавание")
+        live.showGap(StreamAudioBus.sentSamples, "отправка отстаёт, аудио не пропускается")
         gaps += 1
-        StreamAudioBus.sentSamples = (StreamAudioBus.capturedSamples - 2L * 16_000L).coerceAtLeast(StreamAudioBus.sentSamples)
     }
 
     private fun finishSession(call: SpeechkitCall?, files: SessionFiles, engine: SherpaEngine?) {
@@ -297,6 +300,8 @@ class YandexTranscriptRunner(private val context: Context) {
                     }
                     val at = sessionOriginSample + event.startMs * 16
                     live.showPartial(at, event.text)
+                    partialShownNanos = System.nanoTime()
+                    publish(TranscriptRuntime.state.value.status.ifBlank { "Yandex SpeechKit слушает поток." }, "активно")
                 }
                 EventKind.FINAL -> {
                     finalCount += 1
@@ -314,15 +319,20 @@ class YandexTranscriptRunner(private val context: Context) {
                     }
                     if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, "неясно", event.text, note)) {
                         persist(files)
-                        offerVoice("${incoming.sessionId}-${event.finalIndex}", at, end, event.startMs, event.words, files)
+                        val saved = live.finals().lastOrNull { it.text == event.text.trim() || it.rawText == event.text.trim() }
+                        if (saved != null) offerVoice(saved.id, at, end, event.startMs, event.words, files)
                     }
+                    publish(TranscriptRuntime.state.value.status.ifBlank { "Yandex SpeechKit слушает поток." }, "активно")
                     if (speechStartedNanos > 0L) finalLagMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
                     speechStartedNanos = 0L
                     lagSamples += StreamLag.recognitionLagSeconds(StreamAudioBus.capturedSamples, meetingProcessedSample())
                 }
                 EventKind.FINAL_REFINEMENT -> {
                     refinementCount += 1
-                    if (live.refine(incoming.sessionId, event.finalIndex, event.text)) persist(files)
+                    if (live.refine(incoming.sessionId, event.finalIndex, event.text)) {
+                        persist(files)
+                        publish(TranscriptRuntime.state.value.status.ifBlank { "Yandex SpeechKit слушает поток." }, "активно")
+                    }
                 }
                 EventKind.STATUS, EventKind.OTHER -> Unit
             }
@@ -378,32 +388,19 @@ class YandexTranscriptRunner(private val context: Context) {
     private fun meetingProcessedSample(): Long = sessionOriginSample + partialMs * 16
 
     private fun persist(files: SessionFiles) {
-        val saved = TranscriptJournal.parse(files.transcriptText()).lines.associateBy { it.id }
-        var text = TranscriptJournal.empty()
-        for (line in live.finals()) {
-            val previous = saved[line.id]
-            val merged = if (previous == null) line else line.copy(
-                role = if (previous.manual || previous.roleSource == "gigachat") previous.role else line.role,
-                manual = previous.manual || line.manual,
-                roleSource = if (previous.manual || previous.roleSource == "gigachat") previous.roleSource else line.roleSource,
-                speakerId = when {
-                    previous.speakerManual -> previous.speakerId
-                    line.speakerId.isNotBlank() && line.speakerId != "UNKNOWN" -> line.speakerId
-                    else -> previous.speakerId.ifBlank { line.speakerId }
-                },
-                speakerManual = previous.speakerManual || line.speakerManual,
-                mixed = if (previous.speakerManual) false else line.mixed || previous.mixed,
-                voiceRole = line.voiceRole.ifBlank { previous.voiceRole },
-            )
-            text = TranscriptJournal.addLine(text, merged)
+        val merged = files.saveTranscript(live.finals())
+        if (merged.size > live.finals().count { !it.partial }) {
+            live.restore(merged, live.lastFinalEndSample())
         }
-        files.writeTranscript(text)
+        savedCount = merged.count { it.text.isNotBlank() }
+        savedChars = merged.sumOf { it.text.length }
     }
 
     private fun publish(status: String, connection: String) {
         val captured = StreamAudioBus.capturedSamples
         val processed = meetingProcessedSample()
-        val lag = StreamLag.recognitionLagSeconds(captured, processed)
+        val lag = if (partialMs <= 0L && receivedMs <= 0L) -1 else StreamLag.recognitionLagSeconds(captured, processed)
+        if (partialShownNanos > 0L) displayLagMs = StreamLag.millis(partialShownNanos, System.nanoTime())
         TranscriptRuntime.update {
             it.copy(
                 running = true,
@@ -449,6 +446,11 @@ class YandexTranscriptRunner(private val context: Context) {
                     (((line.endSamples - line.atSamples).coerceAtLeast(0)) * 1000L / 16_000L).toInt()
                 } ?: 0,
                 experiment = ExperimentRuntime.state,
+                savedLines = savedCount,
+                savedChars = savedChars,
+                displayLagMs = displayLagMs,
+                audioSeconds = ((SessionFiles(context).snapshot()?.samples ?: 0L) / 16_000L).toInt(),
+                lastLineMs = live.finals().maxOfOrNull { (it.endSamples * 1000L / 16_000L).toInt() } ?: -1,
             )
         }
     }

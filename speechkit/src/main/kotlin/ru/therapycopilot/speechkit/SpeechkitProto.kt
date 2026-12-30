@@ -26,6 +26,7 @@ object SpeechkitProto {
         writeMessage(format, 1, raw.toByteArray())
         val normalization = ByteArrayOutputStream()
         writeVarintField(normalization, 1, 1) // TEXT_NORMALIZATION_ENABLED
+        writeVarintField(normalization, 3, 1) // literature_text: punctuation and capitals
         val language = ByteArrayOutputStream()
         writeVarintField(language, 1, 1) // WHITELIST
         writeString(language, 2, LANGUAGE)

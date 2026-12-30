@@ -17,6 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 class SessionFiles(context: Context) {
     private val root = File(context.noBackupFilesDir, "session").also { it.mkdirs() }
     private val journalFile = File(root, "journal.bin")
+    private val transcriptLock = Any()
 
     fun snapshot(): SessionSnapshot? {
         if (!journalFile.exists()) return null
@@ -58,14 +59,28 @@ class SessionFiles(context: Context) {
 
     fun readChunk(name: String): ByteArray = decrypt(File(root, name).readBytes())
 
-    fun transcriptText(): String {
+    fun transcriptText(): String = synchronized(transcriptLock) {
         val file = File(root, "transcript.bin")
         if (!file.exists()) return TranscriptJournal.empty()
         return decrypt(file.readBytes()).toString(Charsets.UTF_8)
     }
 
-    fun writeTranscript(text: String) {
+    fun writeTranscript(text: String) = synchronized(transcriptLock) {
         File(root, "transcript.bin").writeBytes(encrypt(text.toByteArray(Charsets.UTF_8)))
+    }
+
+    /** Writes the union of the stored transcript and the new lines. A shorter copy cannot erase history. */
+    fun saveTranscript(lines: List<ru.therapycopilot.speech.TranscriptLine>) = synchronized(transcriptLock) {
+        val stored = TranscriptJournal.parse(transcriptTextUnlocked()).lines
+        val merged = TranscriptJournal.mergeKeeping(stored, lines)
+        File(root, "transcript.bin").writeBytes(encrypt(TranscriptJournal.writeAll(merged).toByteArray(Charsets.UTF_8)))
+        merged
+    }
+
+    private fun transcriptTextUnlocked(): String {
+        val file = File(root, "transcript.bin")
+        if (!file.exists()) return TranscriptJournal.empty()
+        return decrypt(file.readBytes()).toString(Charsets.UTF_8)
     }
 
     fun delete() {

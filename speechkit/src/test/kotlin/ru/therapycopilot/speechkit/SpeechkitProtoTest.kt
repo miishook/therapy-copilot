@@ -49,6 +49,7 @@ class SpeechkitProtoTest {
         assertEquals("general", live.model)
         assertEquals(1, live.processing)
         assertEquals(0, live.speakerLabeling)
+        assertEquals(1, live.literature)
     }
 
     @Test
@@ -87,7 +88,7 @@ class SpeechkitProtoTest {
         return response.toByteArray()
     }
 
-    private data class DecodedOptions(val model: String, val processing: Int, val speakerLabeling: Int, val wav: Int)
+    private data class DecodedOptions(val model: String, val processing: Int, val speakerLabeling: Int, val wav: Int, val literature: Int)
 
     private fun decodeOptions(request: ByteArray): DecodedOptions {
         val options = messageField(request, 1)
@@ -95,11 +96,13 @@ class SpeechkitProtoTest {
         val labeling = messageField(options, 5)
         val format = messageField(model, 2)
         val container = messageField(format, 2)
+        val normalization = messageField(model, 3)
         return DecodedOptions(
             model = stringField(model, 1),
             processing = varintField(model, 5),
             speakerLabeling = if (labeling.isEmpty()) 0 else varintField(labeling, 1),
             wav = if (container.isEmpty()) 0 else varintField(container, 1),
+            literature = if (normalization.isEmpty()) 0 else varintField(normalization, 3),
         )
     }
 

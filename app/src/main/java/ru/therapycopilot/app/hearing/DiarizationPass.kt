@@ -56,12 +56,12 @@ object DiarizationPass {
                 )
             }
             smooth(updated)
-            files.writeTranscript(TranscriptJournal.writeAll(updated))
+            val merged = files.saveTranscript(updated)
             val unknown = updated.count { it.text.isNotBlank() && (it.speakerId.isBlank() || it.speakerId == SpeakerTracker.UNKNOWN || it.mixed) }
             MeetingSpeakers.refineStatus = "готово, не определено $unknown"
             TranscriptRuntime.update {
                 it.copy(
-                    lines = updated.filter { line -> line.text.isNotBlank() },
+                    lines = merged.filter { line -> line.text.isNotBlank() },
                     status = "Говорящие уточнены. Не определено: $unknown.",
                 )
             }
