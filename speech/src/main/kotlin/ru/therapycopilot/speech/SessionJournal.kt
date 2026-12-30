@@ -65,4 +65,24 @@ object SessionJournal {
     }
 
     fun room(samples: Long): Int = (MAX_SAMPLES - samples).coerceAtLeast(0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    fun samplesBefore(text: String, chunk: String): Long {
+        var samples = 0L
+        for (line in text.lineSequence()) {
+            if (!line.startsWith("chunk=")) continue
+            val name = line.substringAfter("chunk=").substringBefore(" ")
+            if (name == chunk) return samples
+            samples += line.substringAfter("samples=", "0").toLongOrNull() ?: 0L
+        }
+        return samples
+    }
+
+    fun chunkSamples(text: String, chunk: String): Int {
+        for (line in text.lineSequence()) {
+            if (!line.startsWith("chunk=")) continue
+            val name = line.substringAfter("chunk=").substringBefore(" ")
+            if (name == chunk) return line.substringAfter("samples=", "0").toIntOrNull() ?: 0
+        }
+        return 0
+    }
 }

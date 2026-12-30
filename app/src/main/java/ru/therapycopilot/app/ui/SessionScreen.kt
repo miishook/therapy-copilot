@@ -52,6 +52,13 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
         Text("Размер файлов: ${state.live.bytes / 1024} КБ.")
         state.live.battery?.let { Text("Батарея: $it%.") }
         if (state.live.gaps > 0) Text("Отметок разрыва: ${state.live.gaps}.")
+        Text("Отставание расшифровки: ${state.transcript.lagSeconds} с.")
+        Text("Токены за расшифровку: 0. Звук распознаётся на телефоне.")
+        if (state.transcript.status.isNotEmpty()) Text(state.transcript.status)
+        state.transcript.lines.forEach { line ->
+            val at = (line.atSamples / 16_000L).toInt()
+            Text("${at / 60}:${"%02d".format(at % 60)} · ${line.role}: ${line.text.ifBlank { "…" }}")
+        }
         if (state.live.status.isNotEmpty()) Text(state.live.status)
         if (state.message.isNotEmpty()) Text(state.message)
         if (state.live.recording) {
