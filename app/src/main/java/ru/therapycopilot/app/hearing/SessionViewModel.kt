@@ -135,6 +135,20 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         FullDataExperiment.request(getApplication())
     }
 
+    fun askFixture() {
+        ExperimentRuntime.update { it.copy(confirmFixture = true, confirm = false) }
+        TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+    }
+
+    fun cancelFixture() {
+        ExperimentRuntime.update { it.copy(confirmFixture = false) }
+        TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+    }
+
+    fun confirmFixture() {
+        FullDataExperiment.requestFixture(getApplication())
+    }
+
     fun showLiveTranscript() {
         ExperimentRuntime.update { it.copy(showSpeakers = false) }
         TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }

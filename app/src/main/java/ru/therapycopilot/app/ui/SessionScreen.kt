@@ -124,7 +124,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             state.transcript.experiment.lines.forEach { line ->
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${line.speaker} — ${line.time}", style = MaterialTheme.typography.labelLarge)
+                        Text("${line.speaker} — ${line.time} · channel_tag ${line.channelTag}", style = MaterialTheme.typography.labelLarge)
                         Text(line.text)
                     }
                 }
@@ -177,10 +177,13 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             }) { Text("Подтвердить") }
             OutlinedButton(onClick = { pendingSwap = false }) { Text("Отмена") }
         }
-        if (state.transcript.experiment.confirm) {
+        if (state.transcript.experiment.confirm || state.transcript.experiment.confirmFixture) {
             Text("Аудиозапись будет повторно отправлена в Yandex SpeechKit. Возможна дополнительная оплата за распознавание.")
-            Button(onClick = session::confirmFullData) { Text("Отправить фрагмент") }
-            OutlinedButton(onClick = session::cancelFullData) { Text("Отмена") }
+            Button(onClick = { if (state.transcript.experiment.confirmFixture) session.confirmFixture() else session.confirmFullData() }) { Text("Отправить фрагмент") }
+            OutlinedButton(onClick = { if (state.transcript.experiment.confirmFixture) session.cancelFixture() else session.cancelFullData() }) { Text("Отмена") }
+        }
+        if (!state.transcript.experiment.running) {
+            OutlinedButton(onClick = session::askFixture) { Text("Прогнать тестовый WAV") }
         }
         if (state.transcript.experiment.status.isNotEmpty()) Text(state.transcript.experiment.status)
         if (state.live.status.isNotEmpty()) Text(state.live.status)

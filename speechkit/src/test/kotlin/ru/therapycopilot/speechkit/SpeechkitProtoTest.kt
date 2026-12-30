@@ -40,8 +40,15 @@ class SpeechkitProtoTest {
         val two = SpeechkitProto.parseResponse(eventWithChannel("1"))
         assertEquals("1", two.channelTag)
         val options = SpeechkitProto.fullDataSessionOptions()
-        assertTrue(options.isNotEmpty())
-        assertTrue(SpeechkitProto.sessionOptions().contentEquals(SpeechkitProto.sessionOptions()))
+        val decoded = decodeOptions(options)
+        assertEquals("general:rc", decoded.model)
+        assertEquals(2, decoded.processing)
+        assertEquals(1, decoded.speakerLabeling)
+        assertEquals(1, decoded.wav)
+        val live = decodeOptions(SpeechkitProto.sessionOptions())
+        assertEquals("general", live.model)
+        assertEquals(1, live.processing)
+        assertEquals(0, live.speakerLabeling)
     }
 
     @Test
@@ -78,6 +85,75 @@ class SpeechkitProtoTest {
         val response = ByteArrayOutputStream()
         writeMessage(response, 5, update.toByteArray())
         return response.toByteArray()
+    }
+
+    private data class DecodedOptions(val model: String, val processing: Int, val speakerLabeling: Int, val wav: Int)
+
+    private fun decodeOptions(request: ByteArray): DecodedOptions {
+        val options = messageField(request, 1)
+        val model = messageField(options, 1)
+        val labeling = messageField(options, 5)
+        val format = messageField(model, 2)
+        val container = messageField(format, 2)
+        return DecodedOptions(
+            model = stringField(model, 1),
+            processing = varintField(model, 5),
+            speakerLabeling = if (labeling.isEmpty()) 0 else varintField(labeling, 1),
+            wav = if (container.isEmpty()) 0 else varintField(container, 1),
+        )
+    }
+
+    private fun messageField(bytes: ByteArray, field: Int): ByteArray {
+        var index = 0
+        while (index < bytes.size) {
+            val tag = readVarint(bytes, index)
+            index = tag.second
+            val number = tag.first ushr 3
+            val wire = tag.first and 7
+            if (wire == 2) {
+                val size = readVarint(bytes, index)
+                index = size.second
+                val slice = bytes.copyOfRange(index, index + size.first)
+                index += size.first
+                if (number == field) return slice
+            } else if (wire == 0) {
+                index = readVarint(bytes, index).second
+            } else error("wire")
+        }
+        return ByteArray(0)
+    }
+
+    private fun stringField(bytes: ByteArray, field: Int): String = messageField(bytes, field).toString(Charsets.UTF_8)
+
+    private fun varintField(bytes: ByteArray, field: Int): Int {
+        var index = 0
+        while (index < bytes.size) {
+            val tag = readVarint(bytes, index)
+            index = tag.second
+            val number = tag.first ushr 3
+            val wire = tag.first and 7
+            if (wire == 0) {
+                val value = readVarint(bytes, index)
+                index = value.second
+                if (number == field) return value.first
+            } else if (wire == 2) {
+                val size = readVarint(bytes, index)
+                index = size.second + size.first
+            } else error("wire")
+        }
+        return 0
+    }
+
+    private fun readVarint(bytes: ByteArray, start: Int): Pair<Int, Int> {
+        var shift = 0
+        var result = 0
+        var index = start
+        while (true) {
+            val next = bytes[index++].toInt() and 0xff
+            result = result or ((next and 0x7f) shl shift)
+            if (next and 0x80 == 0) return result to index
+            shift += 7
+        }
     }
 
     private fun eventWithChannel(tag: String): ByteArray {
