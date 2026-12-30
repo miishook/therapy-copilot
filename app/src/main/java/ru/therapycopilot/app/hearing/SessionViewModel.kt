@@ -71,6 +71,9 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                     loadedChars = transcript.lines.sumOf { line -> line.text.length },
                     audioSeconds = (snap.samples / 16_000L).toInt(),
                     lastLineMs = transcript.lines.maxOfOrNull { (it.endSamples * 1000L / 16_000L).toInt() } ?: -1,
+                    normalizedRestored = transcript.lines.count { it.rawText.isNotBlank() && it.text != it.rawText },
+                    connection = if (SessionRuntime.state.value.recording) it.connection else "нет данных",
+                    liveSession = SessionRuntime.state.value.recording,
                 )
             }
         }

@@ -121,10 +121,18 @@ object TranscriptJournal {
                 },
                 speakerManual = previous.speakerManual || line.speakerManual,
                 rawText = line.rawText.ifBlank { previous.rawText },
-                text = line.text.ifBlank { previous.text },
+                text = keptText(previous, line),
             )
         }
         return byId.values.sortedBy { it.atSamples }
+    }
+
+    private fun keptText(previous: TranscriptLine, incoming: TranscriptLine): String {
+        if (incoming.text.isBlank()) return previous.text
+        val previousNormalized = previous.rawText.isNotBlank() && previous.text != previous.rawText
+        val incomingRaw = incoming.rawText.ifBlank { incoming.text }
+        if (previousNormalized && incoming.text == incomingRaw) return previous.text
+        return incoming.text
     }
 
     fun writeAll(lines: List<TranscriptLine>): String {

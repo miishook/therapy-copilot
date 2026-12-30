@@ -16,6 +16,9 @@ object SpeechkitProto {
     const val SAMPLE_RATE = 16_000
     const val CHUNK_BYTES = 12_800 // 400 ms of 16 kHz 16-bit mono
     const val FULL_DATA_SECONDS = 120
+    const val LIVE_NORMALIZATION = true
+    const val LIVE_LITERATURE = true
+    const val LIVE_EOU = "DEFAULT"
 
     fun sessionOptions(): ByteArray {
         val raw = ByteArrayOutputStream()
@@ -25,8 +28,8 @@ object SpeechkitProto {
         val format = ByteArrayOutputStream()
         writeMessage(format, 1, raw.toByteArray())
         val normalization = ByteArrayOutputStream()
-        writeVarintField(normalization, 1, 1) // TEXT_NORMALIZATION_ENABLED
-        writeVarintField(normalization, 3, 1) // literature_text: punctuation and capitals
+        writeVarintField(normalization, 1, if (LIVE_NORMALIZATION) 1 else 2)
+        writeVarintField(normalization, 3, if (LIVE_LITERATURE) 1 else 0)
         val language = ByteArrayOutputStream()
         writeVarintField(language, 1, 1) // WHITELIST
         writeString(language, 2, LANGUAGE)

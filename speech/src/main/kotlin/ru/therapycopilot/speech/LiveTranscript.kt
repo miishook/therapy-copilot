@@ -48,9 +48,10 @@ class LiveTranscript {
             val previous = finals[existing].line
             val sameUtterance = atSamples <= previous.endSamples + 8_000
             if (sameUtterance) {
+                val refined = previous.textVersion > 1 && previous.text != previous.rawText
                 finals[existing].line = previous.copy(
-                    text = clean,
-                    rawText = previous.rawText.ifBlank { previous.text },
+                    text = if (refined) previous.text else clean,
+                    rawText = previous.rawText.ifBlank { clean },
                     note = note,
                     endSamples = maxOf(previous.endSamples, endSamples),
                 )

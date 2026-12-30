@@ -6,11 +6,14 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +85,8 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Диагностика распознавания", style = MaterialTheme.typography.titleMedium)
                     Text("Движок: ${state.transcript.engine.ifBlank { engine.title }}")
-                    Text("Соединение: ${state.transcript.connection.ifBlank { "нет данных" }}")
+                    Text(if (state.transcript.liveSession) "Показатели текущей записи" else "Показатели прошлой записи")
+                    Text("Соединение: ${if (state.transcript.liveSession) state.transcript.connection.ifBlank { "нет данных" } else "нет данных"}")
                     Text("Задержка живого распознавания: ${lagText(state.transcript.lagSeconds)}")
                     Text("Задержка отправки: ${msText(state.transcript.sendLagMs)}")
                     Text("Задержка partial: ${msText(state.transcript.firstPartialMs)}")
@@ -110,16 +114,20 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Решение по голосу: ${state.transcript.voiceDecision.ifBlank { "нет данных" }}")
                     Text("Partial: ${state.transcript.partialCount}")
                     Text("Final: ${state.transcript.finalCount}")
-                    Text("Final refinement: ${state.transcript.refinementCount}")
+                    Text("Final refinement получено: ${countText(state.transcript.refinementCount, state.transcript.liveSession)}")
+                    Text("Final refinement применено: ${countText(state.transcript.refinementApplied, state.transcript.liveSession)}")
+                    Text("Final refinement без реплики: ${countText(state.transcript.refinementMissed, state.transcript.liveSession)}")
+                    Text("Сохранено нормализованных реплик: ${state.transcript.normalizedSaved}")
+                    Text("Восстановлено нормализованных реплик: ${state.transcript.normalizedRestored}")
                     Text("Слов с временными метками: ${state.transcript.timedWords}")
                     Text("Голосовых отпечатков: ${state.transcript.embedCount}")
                     Text("Отображаемых реплик: ${state.transcript.shownLines}")
                     Text("Самая длинная реплика: ${state.transcript.longestLineMs} мс")
-                    Text("Нормализация чисел: включена. Пунктуация literature_text: выключена. Конец фразы: DEFAULT.")
+                    Text(speechkitSettingsLine())
                     if (state.transcript.experiment.report.isNotBlank()) Text(state.transcript.experiment.report)
                     Text("Отчёт: ${state.transcript.report.ifBlank { "нет данных" }}")
                     OutlinedButton(onClick = {
-                        val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; partial=${state.transcript.partialCount}; final=${state.transcript.finalCount}; refinement=${state.transcript.refinementCount}; слова=${state.transcript.timedWords}; отпечатки=${state.transcript.embedCount}; реплики=${state.transcript.shownLines}; длинная=${state.transcript.longestLineMs}; ${state.transcript.report}; ${state.transcript.experiment.report}"
+                        val text = technicalReport(state.transcript)
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("диагностика", text))
                     }) { Text("Скопировать технический отчёт") }
@@ -140,39 +148,40 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     }
                 }
             }
-        } else state.transcript.lines.forEach { line ->
-            val at = (line.atSamples / 16_000L).toInt()
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val role = if (line.partial) "предварительно" else displaySpeaker(line.speakerId, line.role, line.mixed)
-                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = speakerColor(line.speakerId, line.role, line.partial), style = MaterialTheme.typography.labelLarge)
-                    if (!line.partial && line.id.isNotBlank()) {
-                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { session.correctRole(line.id, "специалист") }) { Text("Специалист") }
-                            OutlinedButton(onClick = { session.correctRole(line.id, "клиент") }) { Text("Клиент") }
-                            OutlinedButton(onClick = { session.correctRole(line.id, "неясно") }) { Text("Не определено") }
-                        }
-                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { session.correctSpeaker(line.id, "SPEAKER_1") }) { Text("Это спикер 1") }
-                            OutlinedButton(onClick = { session.correctSpeaker(line.id, "SPEAKER_2") }) { Text("Это спикер 2") }
-                        }
-                    }
-                    readableParagraphs(line.text).forEach { paragraph ->
-                        Text(
-                            paragraph.ifBlank { "…" },
-                            color = if (line.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    if (line.note.isNotBlank()) Text(line.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        } else {
+            var editingId by remember { mutableStateOf<String?>(null) }
+            ru.therapycopilot.speech.TranscriptView.blocks(state.transcript.lines).forEach { block ->
+                val line = state.transcript.lines.firstOrNull { it.id == block.lineIds.first() }
+                val at = (block.atSamples / 16_000L).toInt()
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    val role = if (block.partial) "предварительно" else displaySpeaker(line?.speakerId.orEmpty(), line?.role.orEmpty(), line?.mixed == true)
+                    Text(
+                        "${at / 60}:${"%02d".format(at % 60)}  $role",
+                        color = speakerColor(line?.speakerId.orEmpty(), line?.role.orEmpty(), block.partial),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !block.partial && block.lineIds.first().isNotBlank()) {
+                            editingId = block.lineIds.first()
+                        },
+                    )
+                    Text(
+                        block.text.ifBlank { "…" },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = if (block.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             }
-        }
-        if (state.transcript.lines.any { it.speakerId == "SPEAKER_1" || it.speakerId == "SPEAKER_2" }) {
-            Text("Роль всей группы")
-            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_1" to "специалист" }) { Text("Спикер 1 — специалист") }
-            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_2" to "клиент" }) { Text("Спикер 2 — клиент") }
-            OutlinedButton(onClick = { pendingSwap = true }) { Text("Поменять роли спикеров") }
-            OutlinedButton(onClick = { pendingSpeakerRole = "SPEAKER_1" to "неясно" }) { Text("Спикер 1 — не определено") }
+            val editing = state.transcript.lines.firstOrNull { it.id == editingId }
+            if (editing != null) {
+                SpeakerEditSheet(
+                    line = editing,
+                    onDismiss = { editingId = null },
+                    onRole = { role -> session.correctRole(editing.id, role); editingId = null },
+                    onSpeaker = { speaker -> session.correctSpeaker(editing.id, speaker); editingId = null },
+                    onGroupRole = { speaker, role -> pendingSpeakerRole = speaker to role; editingId = null },
+                    onSwap = { pendingSwap = true; editingId = null },
+                )
+            }
         }
         pendingSpeakerRole?.let { pending ->
             Text("Назначить эту роль всем репликам ${speakerTitle(pending.first)}?")
@@ -238,6 +247,70 @@ private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine):
     ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Звук для расшифровки отправляется в Yandex SpeechKit. Текст подсказки позже уйдёт в GigaChat только по кнопке."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
+}
+
+private fun countText(value: Int, live: Boolean): String = if (!live && value == 0) "нет данных" else value.toString()
+
+private fun speechkitSettingsLine(): String {
+    val numbers = if (ru.therapycopilot.speechkit.SpeechkitProto.LIVE_NORMALIZATION) "включена" else "выключена"
+    val punctuation = if (ru.therapycopilot.speechkit.SpeechkitProto.LIVE_LITERATURE) "включена" else "выключена"
+    return "Нормализация чисел: $numbers. Пунктуация literature_text: $punctuation. Конец фразы: ${ru.therapycopilot.speechkit.SpeechkitProto.LIVE_EOU}."
+}
+
+private fun technicalReport(state: ru.therapycopilot.app.hearing.TranscriptLiveState): String {
+    fun n(value: Int) = if (value < 0) "нет данных" else value.toString()
+    return listOf(
+        "сессия=${if (state.liveSession) "текущая" else "прошлая"}",
+        "движок=${state.engine.ifBlank { "нет данных" }}",
+        "соединение=${if (state.liveSession) state.connection.ifBlank { "нет данных" } else "нет данных"}",
+        "задержка=${n(state.lagSeconds)}",
+        "отправка=${n(state.sendLagMs)}",
+        "partial_мс=${n(state.firstPartialMs)}",
+        "final_мс=${n(state.finalLagMs)}",
+        "показ_мс=${n(state.displayLagMs)}",
+        "сохранено=${state.savedLines}",
+        "восстановлено=${state.restoredLines}",
+        "символы_сохранены=${state.savedChars}",
+        "символы_загружены=${state.loadedChars}",
+        "refinement=${state.refinementCount}",
+        "refinement_применено=${state.refinementApplied}",
+        "refinement_нет_реплики=${state.refinementMissed}",
+        "нормализовано_сохранено=${state.normalizedSaved}",
+        "нормализовано_восстановлено=${state.normalizedRestored}",
+        "аудио_с=${state.audioSeconds}",
+        speechkitSettingsLine(),
+        state.report,
+        state.experiment.report,
+    ).filter { it.isNotBlank() }.joinToString("; ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeakerEditSheet(
+    line: ru.therapycopilot.speech.TranscriptLine,
+    onDismiss: () -> Unit,
+    onRole: (String) -> Unit,
+    onSpeaker: (String) -> Unit,
+    onGroupRole: (String, String) -> Unit,
+    onSwap: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Эта реплика", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { onRole("специалист") }, modifier = Modifier.fillMaxWidth()) { Text("Специалист") }
+            OutlinedButton(onClick = { onRole("клиент") }, modifier = Modifier.fillMaxWidth()) { Text("Клиент") }
+            OutlinedButton(onClick = { onRole("неясно") }, modifier = Modifier.fillMaxWidth()) { Text("Не определено") }
+            OutlinedButton(onClick = { onSpeaker("SPEAKER_1") }, modifier = Modifier.fillMaxWidth()) { Text("Это спикер 1") }
+            OutlinedButton(onClick = { onSpeaker("SPEAKER_2") }, modifier = Modifier.fillMaxWidth()) { Text("Это спикер 2") }
+            if (line.speakerId == "SPEAKER_1" || line.speakerId == "SPEAKER_2") {
+                Text("Вся группа ${speakerTitle(line.speakerId)}")
+                OutlinedButton(onClick = { onGroupRole(line.speakerId, "специалист") }, modifier = Modifier.fillMaxWidth()) { Text("Назначить специалистом") }
+                OutlinedButton(onClick = { onGroupRole(line.speakerId, "клиент") }, modifier = Modifier.fillMaxWidth()) { Text("Назначить клиентом") }
+                OutlinedButton(onClick = onSwap, modifier = Modifier.fillMaxWidth()) { Text("Поменять роли спикеров") }
+            }
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) { Text("Закрыть") }
+        }
+    }
 }
 
 private fun lagText(seconds: Int): String = if (seconds < 0) "нет данных" else "$seconds с"
