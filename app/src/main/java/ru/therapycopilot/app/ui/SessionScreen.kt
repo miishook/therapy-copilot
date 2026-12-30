@@ -97,16 +97,39 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Уточнение после паузы: ${state.transcript.refineStatus.ifBlank { "нет" }}")
                     Text("Неопределённых реплик: ${state.transcript.unknownLines}")
                     Text("Решение по голосу: ${state.transcript.voiceDecision.ifBlank { "нет данных" }}")
+                    Text("Partial: ${state.transcript.partialCount}")
+                    Text("Final: ${state.transcript.finalCount}")
+                    Text("Final refinement: ${state.transcript.refinementCount}")
+                    Text("Слов с временными метками: ${state.transcript.timedWords}")
+                    Text("Голосовых отпечатков: ${state.transcript.embedCount}")
+                    Text("Отображаемых реплик: ${state.transcript.shownLines}")
+                    Text("Самая длинная реплика: ${state.transcript.longestLineMs} мс")
+                    Text("Нормализация чисел: включена. Пунктуация literature_text: выключена. Конец фразы: DEFAULT.")
+                    if (state.transcript.experiment.report.isNotBlank()) Text(state.transcript.experiment.report)
                     Text("Отчёт: ${state.transcript.report.ifBlank { "нет данных" }}")
                     OutlinedButton(onClick = {
-                        val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; ${state.transcript.report}"
+                        val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; partial=${state.transcript.partialCount}; final=${state.transcript.finalCount}; refinement=${state.transcript.refinementCount}; слова=${state.transcript.timedWords}; отпечатки=${state.transcript.embedCount}; реплики=${state.transcript.shownLines}; длинная=${state.transcript.longestLineMs}; ${state.transcript.report}; ${state.transcript.experiment.report}"
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("диагностика", text))
                     }) { Text("Скопировать технический отчёт") }
                 }
             }
         }
-        state.transcript.lines.forEach { line ->
+        if (state.transcript.experiment.lines.isNotEmpty()) {
+            OutlinedButton(onClick = session::showLiveTranscript) { Text("Живая расшифровка") }
+            OutlinedButton(onClick = session::showSpeakerTranscript) { Text("Расшифровка с разделением голосов") }
+        }
+        if (state.transcript.experiment.showSpeakers) {
+            Text("Результат Yandex SpeechKit FULL_DATA. Роли специалиста и клиента здесь не назначаются.")
+            state.transcript.experiment.lines.forEach { line ->
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${line.speaker} — ${line.time}", style = MaterialTheme.typography.labelLarge)
+                        Text(line.text)
+                    }
+                }
+            }
+        } else state.transcript.lines.forEach { line ->
             val at = (line.atSamples / 16_000L).toInt()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -154,6 +177,12 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             }) { Text("Подтвердить") }
             OutlinedButton(onClick = { pendingSwap = false }) { Text("Отмена") }
         }
+        if (state.transcript.experiment.confirm) {
+            Text("Аудиозапись будет повторно отправлена в Yandex SpeechKit. Возможна дополнительная оплата за распознавание.")
+            Button(onClick = session::confirmFullData) { Text("Отправить фрагмент") }
+            OutlinedButton(onClick = session::cancelFullData) { Text("Отмена") }
+        }
+        if (state.transcript.experiment.status.isNotEmpty()) Text(state.transcript.experiment.status)
         if (state.live.status.isNotEmpty()) Text(state.live.status)
         if (state.message.isNotEmpty()) Text(state.message)
         if (state.transcript.status.contains("согласие")) {
@@ -163,6 +192,9 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
         if (state.live.recording && state.live.paused) {
             Button(onClick = session::continueRecording) { Text("Продолжить запись") }
             OutlinedButton(onClick = session::stop) { Text("Завершить") }
+            if (!state.transcript.experiment.running) {
+                OutlinedButton(onClick = session::askFullData) { Text("Разделить голоса через Яндекс") }
+            }
         } else if (state.live.recording) {
             Button(onClick = session::pause) { Text("Пауза") }
             OutlinedButton(onClick = session::stop) { Text("Завершить") }
@@ -178,6 +210,9 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             }) { Text(if (state.openSession) "Продолжить запись" else "Начать запись") }
             if (state.openSession || state.live.seconds > 0) {
                 OutlinedButton(onClick = session::delete) { Text("Удалить запись") }
+            }
+            if (state.live.seconds > 0 && !state.transcript.experiment.running) {
+                OutlinedButton(onClick = session::askFullData) { Text("Разделить голоса через Яндекс") }
             }
         }
     }

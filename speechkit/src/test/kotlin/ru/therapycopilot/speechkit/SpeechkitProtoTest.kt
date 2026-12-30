@@ -35,6 +35,34 @@ class SpeechkitProtoTest {
         val spoken = SpeechkitProto.parseResponse(eventWithWordText())
         assertEquals("да", spoken.words.single().text)
         assertEquals(100L, spoken.words.single().startMs)
+        val one = SpeechkitProto.parseResponse(eventWithChannel("0"))
+        assertEquals("0", one.channelTag)
+        val two = SpeechkitProto.parseResponse(eventWithChannel("1"))
+        assertEquals("1", two.channelTag)
+        val options = SpeechkitProto.fullDataSessionOptions()
+        assertTrue(options.isNotEmpty())
+        assertTrue(SpeechkitProto.sessionOptions().contentEquals(SpeechkitProto.sessionOptions()))
+    }
+
+    @Test
+    fun oneAndTwoChannelTagsStaySeparate() {
+        val phrases = FullDataRecognizer.phrases(
+            listOf(
+                SpeechkitEvent(EventKind.FINAL, "первая", 0, 800, 1, AudioCursors(), channelTag = "0"),
+                SpeechkitEvent(EventKind.FINAL, "вторая", 900, 1600, 2, AudioCursors(), channelTag = "1"),
+            ),
+        )
+        assertEquals(listOf("0", "1"), FullDataSpeakers.uniqueTags(phrases))
+        val single = FullDataRecognizer.phrases(
+            listOf(SpeechkitEvent(EventKind.FINAL, "одна", 0, 800, 1, AudioCursors(), channelTag = "0")),
+        )
+        assertEquals(listOf("0"), FullDataSpeakers.uniqueTags(single))
+        val wav = PcmWav.wrap(ByteArray(3200))
+        val info = PcmWav.inspect(wav)
+        assertTrue(info.riff && info.pcm)
+        assertEquals(1, info.channels)
+        assertEquals(16_000, info.sampleRate)
+        assertEquals(100L, info.durationMs)
     }
 
     private fun eventWithWordText(): ByteArray {
@@ -49,6 +77,13 @@ class SpeechkitProtoTest {
         writeMessage(update, 1, alternative.toByteArray())
         val response = ByteArrayOutputStream()
         writeMessage(response, 5, update.toByteArray())
+        return response.toByteArray()
+    }
+
+    private fun eventWithChannel(tag: String): ByteArray {
+        val response = ByteArrayOutputStream()
+        response.write(event(field = 5, text = "фраза", finalIndex = 1))
+        writeBytes(response, 9, tag.toByteArray())
         return response.toByteArray()
     }
 

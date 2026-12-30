@@ -17,6 +17,7 @@ object MeetingSpeakers {
     @Volatile var busy: Boolean = false
     @Volatile var refineStatus: String = "нет"
     @Volatile var lastDecision: String = ""
+    @Volatile var embedCount: Int = 0
 
     fun reset() {
         synchronized(tracker) { tracker.reset() }
@@ -25,6 +26,7 @@ object MeetingSpeakers {
         busy = false
         refineStatus = "нет"
         lastDecision = ""
+        embedCount = 0
     }
 }
 
@@ -119,6 +121,7 @@ object SpeakerAnalysis {
         val started = System.nanoTime()
         val embedding = synchronized(MeetingSpeakers.embeddingLock) { embed(samples) }
         MeetingSpeakers.embedMs = ((System.nanoTime() - started) / 1_000_000L).toInt()
+        if (embedding != null) MeetingSpeakers.embedCount += 1
         return embedding
     }
 
