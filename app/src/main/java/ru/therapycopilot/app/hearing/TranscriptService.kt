@@ -40,8 +40,8 @@ class TranscriptService : Service() {
     }
 
     private fun loop() {
-        if (RecognitionSettings(this).engine() == RecognitionEngine.SALUTE) {
-            SaluteTranscriptRunner(this).run { running }
+        if (RecognitionSettings(this).engine() == RecognitionEngine.YANDEX) {
+            YandexTranscriptRunner(this).run { running }
             running = false
             TranscriptRuntime.update { it.copy(running = false) }
             stopSelf()

@@ -105,7 +105,7 @@ fun HearingApp(
                 }
             }
             SberKeyCard()
-            SaluteSpeechCard()
+            YandexSpeechKitCard()
             RecognitionEngineCard()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -267,68 +267,85 @@ private fun SberKeyCard() {
 }
 
 @Composable
-private fun SaluteSpeechCard() {
+private fun YandexSpeechKitCard() {
     val context = LocalContext.current
     val settings = remember { ru.therapycopilot.app.hearing.RecognitionSettings(context) }
     var key by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(settings.saluteKeys.readKey() != null) }
-    var scope by remember { mutableStateOf(settings.scope()) }
-    var status by remember { mutableStateOf(if (saved) "Ключ SaluteSpeech сохранён." else "Ключ SaluteSpeech ещё не сохранён.") }
+    var saved by remember { mutableStateOf(settings.yandexKeys.readKey() != null) }
+    var status by remember { mutableStateOf(if (saved) "Ключ Yandex SpeechKit сохранён." else "Ключ Yandex SpeechKit ещё не сохранён.") }
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("SaluteSpeech", style = MaterialTheme.typography.titleMedium)
+            Text("Yandex SpeechKit", style = MaterialTheme.typography.titleMedium)
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Ключ GigaChat сюда не подходит. Нужен ключ проекта SaluteSpeech.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Нужен API-ключ сервисного аккаунта с ролью ai.speechkit-stt.user. Это не ключ GigaChat и не IAM-токен.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Ключ авторизации SaluteSpeech") },
+                label = { Text("API-ключ Yandex SpeechKit") },
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             )
-            ru.therapycopilot.salute.SaluteAuth.SCOPES.forEach { item ->
-                OutlinedButton(onClick = {
-                    scope = item
-                    settings.setScope(item)
-                }) { Text(if (scope == item) "Область: $item" else item) }
-            }
             Button(
                 onClick = {
                     val trimmed = key.trim()
                     if (trimmed.isEmpty()) return@Button
-                    settings.saluteKeys.writeKey(trimmed, persistEncrypted = true)
+                    settings.yandexKeys.writeKey(trimmed, persistEncrypted = true)
                     key = ""
                     saved = true
-                    status = "Ключ SaluteSpeech сохранён."
+                    status = "Ключ Yandex SpeechKit сохранён."
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (saved) "Заменить ключ" else "Сохранить ключ") }
             OutlinedButton(
                 onClick = {
-                    settings.saluteKeys.forget()
+                    settings.yandexKeys.forget()
                     saved = false
-                    status = "Ключ SaluteSpeech удалён."
+                    status = "Ключ Yandex SpeechKit удалён."
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Удалить ключ") }
+            Text("Проверка открывает короткое обращение к распознаванию и может дать минимальное списание. Микрофон при этом не включается.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
                 onClick = {
                     status = "Проверяю подключение…"
                     Thread {
-                        val message = try {
-                            val stored = settings.saluteKeys.readKey() ?: throw ru.therapycopilot.salute.SaluteException("Нет ключа SaluteSpeech.")
-                            ru.therapycopilot.salute.SaluteAuth(http = ru.therapycopilot.app.hearing.SaluteTls.httpClient(context))
-                                .token(stored, settings.scope())
-                            "Подключение к серверу ключей SaluteSpeech прошло. Потоковое распознавание проверяется во время записи."
-                        } catch (error: Exception) {
-                            (error as? ru.therapycopilot.salute.SaluteException)?.userMessage ?: "Проверка подключения не удалась."
-                        }
+                        val message = checkYandex(settings)
                         android.os.Handler(android.os.Looper.getMainLooper()).post { status = message }
                     }.start()
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Проверить подключение") }
         }
+    }
+}
+
+private fun checkYandex(settings: ru.therapycopilot.app.hearing.RecognitionSettings): String {
+    val key = settings.yandexKeys.readKey() ?: return "Нет API-ключа Yandex SpeechKit."
+    val grpc = ru.therapycopilot.speechkit.SpeechkitGrpc()
+    val done = java.util.concurrent.CountDownLatch(1)
+    var result = "Yandex SpeechKit не ответил вовремя."
+    return try {
+        val call = grpc.open(key, object : ru.therapycopilot.speechkit.SpeechkitListener {
+            override fun onEvent(event: ru.therapycopilot.speechkit.SpeechkitEvent) {
+                result = "Подключение к Yandex SpeechKit прошло."
+                done.countDown()
+            }
+            override fun onClosed(status: io.grpc.Status) {
+                if (status.code != io.grpc.Status.Code.OK) {
+                    result = ru.therapycopilot.speechkit.speechkitStatusMessage(status.code, status.description).userMessage
+                } else if (result.startsWith("Yandex")) {
+                    result = "Подключение к Yandex SpeechKit прошло."
+                }
+                done.countDown()
+            }
+        })
+        done.await(8, java.util.concurrent.TimeUnit.SECONDS)
+        call.finish()
+        result
+    } catch (error: Exception) {
+        (error as? ru.therapycopilot.speechkit.SpeechkitException)?.userMessage ?: "Проверка подключения не удалась. Нет защищённого соединения или сервис недоступен."
+    } finally {
+        grpc.shutdown()
     }
 }
 
@@ -340,7 +357,7 @@ private fun RecognitionEngineCard() {
     Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Распознавание сессии", style = MaterialTheme.typography.titleMedium)
-            Text("Одновременно работает один способ. Сейчас: ${engine.title}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Одновременно работает один способ. Сейчас: ${engine.title}. После настройки ключа основной режим — Yandex SpeechKit.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             ru.therapycopilot.app.hearing.RecognitionEngine.entries.forEach { item ->
                 OutlinedButton(
                     onClick = {

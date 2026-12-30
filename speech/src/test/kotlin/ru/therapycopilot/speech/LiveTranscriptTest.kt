@@ -7,35 +7,35 @@ import org.junit.Test
 
 class LiveTranscriptTest {
     @Test
-    fun partialLineIsReplacedAndFinalKeepsOneCopy() {
+    fun partialBecomesOneFinalAndRefinementUpdatesThatFinal() {
         val live = LiveTranscript()
-        live.showPartial(0, "Мне кажется что я")
-        live.showPartial(0, "Мне кажется что я постоянно тревожусь")
+        live.showPartial(0, "Я думаю")
+        live.showPartial(0, "Я думаю, что в последнее время стал тревожнее")
         assertEquals(1, live.visible().size)
         assertTrue(live.visible().single().partial)
-        assertEquals("Мне кажется что я постоянно тревожусь", live.visible().single().text)
 
-        assertTrue(live.showFinal(0, 32_000, "собеседник", "Мне кажется, что я постоянно тревожусь."))
-        assertEquals(1, live.visible().size)
-        assertFalse(live.visible().single().partial)
-        assertEquals("Мне кажется, что я постоянно тревожусь.", live.visible().single().text)
-        assertEquals("собеседник", live.visible().single().role)
-
-        assertFalse(live.showFinal(0, 32_000, "собеседник", "Мне кажется, что я постоянно тревожусь."))
+        assertTrue(live.showFinal("s1", 1, 0, 32_000, "неясно", "я думаю что в последнее время стал тревожнее"))
         assertEquals(1, live.finals().size)
+        assertTrue(live.refine("s1", 1, "Я думаю, что в последнее время стал тревожнее."))
+        assertEquals("Я думаю, что в последнее время стал тревожнее.", live.finals().single().text)
+        assertFalse(live.visible().single().partial)
     }
 
     @Test
-    fun unknownRoleIsNotGuessed() {
+    fun repeatedWordsStayAndLateRefinementDoesNotRewriteAnotherLine() {
         val live = LiveTranscript()
-        live.showFinal(0, 16_000, "неясно", "да")
-        assertEquals("неясно", live.finals().single().role)
+        live.showFinal("s1", 1, 0, 16_000, "клиент", "да")
+        live.showFinal("s1", 2, 16_000, 32_000, "клиент", "да")
+        live.showFinal("s2", 1, 32_000, 48_000, "терапевт", "хорошо")
+        assertTrue(live.refine("s1", 1, "Да."))
+        assertEquals(listOf("Да.", "да", "хорошо"), live.finals().map { it.text })
     }
 
     @Test
-    fun gapStaysVisible() {
+    fun emptyPartialDoesNotRemoveConfirmedText() {
         val live = LiveTranscript()
-        live.showGap(16_000, "связь оборвалась")
-        assertEquals("связь оборвалась", live.visible().single().note)
+        live.showFinal("s1", 1, 0, 16_000, "неясно", "первая фраза")
+        live.showPartial(16_000, "")
+        assertEquals("первая фраза", live.finals().single().text)
     }
 }

@@ -2,54 +2,86 @@ package ru.therapycopilot.speech
 
 /**
  * Session text shown while speech is still being recognized.
- * A partial line is replaced in place. A final line stays once.
+ * A partial line is replaced in place. A final is stored by stream and final index.
+ * The same words spoken again are kept.
  */
 class LiveTranscript {
-    private val finals = ArrayList<TranscriptLine>()
+    private data class Stored(
+        val sessionId: String,
+        val finalIndex: Long,
+        var line: TranscriptLine,
+    )
+
+    private val finals = ArrayList<Stored>()
     private var partial: TranscriptLine? = null
     private var lastFinalEnd = -1L
 
-    fun finals(): List<TranscriptLine> = finals.toList()
+    fun finals(): List<TranscriptLine> = finals.map { it.line }
 
-    fun visible(): List<TranscriptLine> = finals + listOfNotNull(partial)
+    fun visible(): List<TranscriptLine> = finals() + listOfNotNull(partial)
 
     fun lastFinalEndSample(): Long = lastFinalEnd
 
     fun showPartial(atSamples: Long, text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        if (atSamples < lastFinalEnd) return
         partial = TranscriptLine("live", atSamples, "", clean, partial = true)
     }
 
-    /** Returns true when this final line was added. */
-    fun showFinal(atSamples: Long, endSamples: Long, role: String, text: String, note: String = ""): Boolean {
+    fun showFinal(
+        sessionId: String,
+        finalIndex: Long,
+        atSamples: Long,
+        endSamples: Long,
+        role: String,
+        text: String,
+        note: String = "",
+    ): Boolean {
         val clean = text.trim()
         partial = null
         if (clean.isEmpty()) {
             if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
             return false
         }
-        val lastSpeech = finals.lastOrNull { it.text.isNotBlank() }
-        val duplicate = finals.any { line -> line.text == clean && line.atSamples == atSamples } ||
-            (lastSpeech?.text == clean && atSamples <= lastFinalEnd)
-        if (duplicate) {
+        val existing = finals.indexOfFirst { it.sessionId == sessionId && it.finalIndex == finalIndex }
+        if (existing >= 0) {
+            finals[existing].line = finals[existing].line.copy(text = clean, role = TranscriptJournal.shownRole(role), note = note)
             if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
             return false
         }
-        finals += TranscriptLine("live", atSamples, TranscriptJournal.shownRole(role), clean, note)
+        finals += Stored(
+            sessionId,
+            finalIndex,
+            TranscriptLine("live", atSamples, TranscriptJournal.shownRole(role), clean, note),
+        )
+        finals.sortBy { it.line.atSamples }
         if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
         return true
     }
 
+    fun refine(sessionId: String, finalIndex: Long, text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        val existing = finals.firstOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex } ?: return false
+        existing.line = existing.line.copy(text = clean)
+        return true
+    }
+
+    fun updateRole(sessionId: String, finalIndex: Long, role: String) {
+        val existing = finals.firstOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex } ?: return
+        existing.line = existing.line.copy(role = TranscriptJournal.shownRole(role))
+    }
+
     fun showGap(atSamples: Long, reason: String) {
         partial = null
-        finals += TranscriptLine("gap", atSamples, "неясно", "", reason)
+        finals += Stored("gap", atSamples, TranscriptLine("gap", atSamples, "неясно", "", reason))
     }
 
     fun restore(lines: List<TranscriptLine>, processedEnd: Long) {
         finals.clear()
-        finals += lines.filter { !it.partial }
+        lines.filter { !it.partial }.forEachIndexed { index, line ->
+            finals += Stored("restored", index.toLong(), line)
+        }
         partial = null
         lastFinalEnd = processedEnd
     }

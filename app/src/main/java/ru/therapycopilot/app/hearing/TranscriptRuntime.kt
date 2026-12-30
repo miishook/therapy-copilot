@@ -20,6 +20,12 @@ data class TranscriptLiveState(
     val firstPartialMs: Int = 0,
     val finalLagMs: Int = 0,
     val queueWaitMs: Int = 0,
+    val streamNumber: Int = 0,
+    val plannedRotations: Int = 0,
+    val gaps: Int = 0,
+    val receivedSeconds: Int = 0,
+    val report: String = "",
+    val voiceSimilarity: String = "",
 )
 
 object TranscriptRuntime {
