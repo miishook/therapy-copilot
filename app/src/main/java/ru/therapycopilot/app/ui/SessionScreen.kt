@@ -49,7 +49,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
     Text("Запись сессии", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
     Text("Учебная запись. Только вымышленный разговор.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.consent) {
-        Text("Запись сохранится на этом телефоне в зашифрованном виде, порциями. Звук для распознавания никуда не отправляется. Запись может идти до 90 минут, в том числе при погашенном экране.")
+        Text("Запись сохранится на этом телефоне в зашифрованном виде, порциями. Звук для расшифровки отправляется в GigaChat. Только вымышленный разговор. Запись может идти до 90 минут, в том числе при погашенном экране.")
         Button(onClick = { session.start(hearing, resume = state.openSession) }) { Text("Согласен, начать запись") }
         OutlinedButton(onClick = session::cancelConsent) { Text("Отмена") }
     } else {
@@ -63,7 +63,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                 state.live.battery?.let { Text("Батарея: $it%.") }
                 if (state.live.gaps > 0) Text("Отметок разрыва: ${state.live.gaps}.")
                 Text("Отставание расшифровки: ${state.transcript.lagSeconds} с.")
-                Text("Токены за расшифровку: 0. Звук распознаётся на телефоне.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Токены за расшифровку: ${state.speechTokens}. Звук отправляется в GigaChat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (state.transcript.status.isNotEmpty()) Text(state.transcript.status)
@@ -73,6 +73,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${at / 60}:${"%02d".format(at % 60)} · ${line.role}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     Text(line.text.ifBlank { "…" })
+                    if (line.note.isNotBlank()) Text(line.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

@@ -64,7 +64,9 @@ class TranscriptService : Service() {
                 val pcm = files.readChunk(next)
                 val samples = floats(pcm)
                 pcm.fill(0)
-                val text = engine.transcribe(samples)
+                val heard = recognize(samples, engine)
+                val text = heard.first
+                val note = heard.second
                 val duration = samples.size / 16_000f
                 val embedding = engine.embedding(samples)
                 val print = HearingRuntime.voicePrint
@@ -76,7 +78,7 @@ class TranscriptService : Service() {
                 val journal = files.journalPlain()
                 val at = SessionJournal.samplesBefore(journal, next)
                 val updated = TranscriptJournal.add(
-                    files.transcriptText(), next, at, SessionJournal.chunkSamples(journal, next), role, text,
+                    files.transcriptText(), next, at, SessionJournal.chunkSamples(journal, next), role, text, note,
                 )
                 files.writeTranscript(updated)
                 publish(files, "Расшифровываю запись…")
@@ -105,6 +107,32 @@ class TranscriptService : Service() {
         }
     }
 
+    private var safetyLocked = false
+
+    private fun recognize(samples: FloatArray, engine: SherpaEngine): Pair<String, String> {
+        val cloud = CloudSpeechRuntime.get(this)
+        if (safetyLocked || cloud.safetyLocked()) {
+            safetyLocked = true
+            return engine.transcribe(samples) to "распознано на телефоне. Сигнал безопасности, звук не отправляется."
+        }
+        if (!cloud.hasKey()) return engine.transcribe(samples) to "распознано на телефоне. Нет ключа GigaChat."
+        val padded = if (samples.size < 32_000) samples.copyOf(32_000) else samples
+        val wav = ru.therapycopilot.speech.Wav.encode(padded)
+        if (padded !== samples) padded.fill(0f)
+        return try {
+            val answer = cloud.transcribe(wav) { !running }
+            if (ru.therapycopilot.hint.safety.SafetyDetector.matches(answer.text)) {
+                safetyLocked = true
+            }
+            answer.text to ""
+        } catch (error: Exception) {
+            val reason = (error as? ru.therapycopilot.speech.CloudSpeechException)?.message ?: "GigaChat не распознал запись."
+            engine.transcribe(samples) to "распознано на телефоне. $reason"
+        } finally {
+            wav.fill(0)
+        }
+    }
+
     private fun floats(pcm: ByteArray): FloatArray {
         val samples = FloatArray(pcm.size / 2)
         for (i in samples.indices) {
@@ -122,7 +150,7 @@ class TranscriptService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Расшифровка", NotificationManager.IMPORTANCE_LOW))
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Идёт расшифровка")
-            .setContentText("Звук распознаётся на телефоне и никуда не отправляется.")
+            .setContentText("Звук для расшифровки отправляется в GigaChat.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()

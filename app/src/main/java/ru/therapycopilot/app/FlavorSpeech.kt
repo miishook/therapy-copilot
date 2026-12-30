@@ -14,7 +14,7 @@ import ru.therapycopilot.speech.CloudText
 
 class FlavorSpeech(context: Context) : CloudSpeech {
     private val keys = KeystoreSecretStore(context)
-    private val http = GigaChatHttp(GigaChatEndpoints(), 10_000, lane = LabGigaChat.lane)
+    private val http = GigaChatHttp(GigaChatEndpoints(), 20_000, lane = LabGigaChat.lane)
     private val tokens = GigaChatTokenProvider(http, SystemEpochClock()) { keys.readKey() }
     private val recognizer = GigaChatRecognizer(
         GigaChatClient(http, tokens),
