@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+*.apk
+*.ap_
+*.keystore
+*.jks
+!app/debug.keystore
+secrets.properties
+app/libs/*.aar
+app/src/main/assets/speech/
