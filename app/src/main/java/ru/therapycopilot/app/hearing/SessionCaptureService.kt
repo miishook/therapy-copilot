@@ -120,18 +120,18 @@ class SessionCaptureService : Service() {
                 if (read == 0) continue
                 val room = SessionJournal.room(snap.samples + pending.size() / 2)
                 val take = minOf(read, room)
-                var peak = 0
+                var energy = 0.0
                 for (i in 0 until take) {
                     val value = buffer[i].toInt()
-                    val magnitude = if (value < 0) -value else value
-                    if (magnitude > peak) peak = magnitude
+                    energy += value.toDouble() * value
                     pending.write(value and 0xff)
                     pending.write(value shr 8)
                 }
-                silentTail = if (peak < SessionPortion.QUIET_PEAK) silentTail + take else 0
+                val rms = if (take == 0) 0.0 else kotlin.math.sqrt(energy / take)
+                silentTail = if (SessionPortion.quiet(rms)) silentTail + take else 0
                 buffer.fill(0)
                 if (SessionPortion.shouldFlush(pending.size() / 2, silentTail)) {
-                    flush(files, pending)
+                    flushPortion(files, pending, keepTail = silentTail < SessionPortion.SILENCE_SAMPLES)
                     silentTail = 0
                 }
                 val captured = (files.snapshot()?.samples ?: 0L) + pending.size() / 2
@@ -169,11 +169,36 @@ class SessionCaptureService : Service() {
     }
 
     private fun flush(files: SessionFiles, pending: ByteArrayOutputStream) {
+        flushPortion(files, pending, keepTail = false)
+    }
+
+    private fun flushPortion(files: SessionFiles, pending: ByteArrayOutputStream, keepTail: Boolean) {
         if (pending.size() < 2) return
         val pcm = pending.toByteArray()
         pending.reset()
-        files.appendChunk(pcm)
+        val samples = ShortArray(pcm.size / 2) { index ->
+            val lo = pcm[index * 2].toInt() and 0xff
+            val hi = pcm[index * 2 + 1].toInt()
+            var value = (hi shl 8) or lo
+            if (value > 32767) value -= 65536
+            value.toShort()
+        }
+        val cut = if (keepTail) SessionPortion.cutAt(samples) else samples.size
+        val saved = ByteArray(cut * 2)
+        for (i in 0 until cut) {
+            val value = samples[i].toInt()
+            saved[i * 2] = (value and 0xff).toByte()
+            saved[i * 2 + 1] = (value shr 8).toByte()
+        }
+        for (i in cut until samples.size) {
+            val value = samples[i].toInt()
+            pending.write(value and 0xff)
+            pending.write(value shr 8)
+        }
+        samples.fill(0)
         pcm.fill(0)
+        files.appendChunk(saved)
+        saved.fill(0)
         ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
     }
 
