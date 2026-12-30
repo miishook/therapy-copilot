@@ -57,7 +57,7 @@ object TranscriptJournal {
 
     fun roleTitle(role: HeardRole): String = when (role) {
         HeardRole.SPECIALIST -> "специалист"
-        HeardRole.INTERLOCUTOR -> "клиент"
-        HeardRole.UNCLEAR -> "неясно"
+        HeardRole.INTERLOCUTOR -> "собеседник"
+        HeardRole.UNCLEAR -> "собеседник"
     }
 }

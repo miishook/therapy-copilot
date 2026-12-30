@@ -85,6 +85,13 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
             _state.value = _state.value.copy(message = "Сначала остановите запись слуха.")
             return
         }
+        if (HearingRuntime.voicePrint == null) {
+            HearingRuntime.voicePrint = VoicePrintStore(getApplication()).current()
+        }
+        if (HearingRuntime.voicePrint == null) {
+            _state.value = _state.value.copy(message = "Сначала запишите голос специалиста.")
+            return
+        }
         hearing.refreshInputs()
         val selected = hearing.state.value.selectedInput
         if (selected == null) {
