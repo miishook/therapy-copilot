@@ -36,7 +36,6 @@ fun HearingApp(
     viewModel: HearingViewModel,
     screenshotsAllowed: Boolean,
     onScreenshotsAllowed: (Boolean) -> Unit,
-    onBackToStand: () -> Unit,
     onOpenSoundCheck: () -> Unit = {},
     onOpenComparison: () -> Unit = {},
 ) {
@@ -86,7 +85,6 @@ fun HearingApp(
     Text("Слух. Учебная запись. Звук не сохраняется.")
     when (state.screen) {
         HearingScreen.HOME -> {
-            OutlinedButton(onClick = onBackToStand) { Text("К стенду") }
             OutlinedButton(onClick = { onScreenshotsAllowed(!screenshotsAllowed) }) {
                 Text(if (screenshotsAllowed) "Снимки экрана разрешены: да" else "Снимки экрана разрешены: нет")
             }
