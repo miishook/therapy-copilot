@@ -35,6 +35,14 @@ data class TranscriptLiveState(
     val refineStatus: String = "",
     val unknownLines: Int = 0,
     val voiceDecision: String = "",
+    val partialCount: Int = 0,
+    val finalCount: Int = 0,
+    val refinementCount: Int = 0,
+    val timedWords: Int = 0,
+    val embedCount: Int = 0,
+    val shownLines: Int = 0,
+    val longestLineMs: Int = 0,
+    val experiment: ExperimentState = ExperimentState(),
 )
 
 object TranscriptRuntime {

@@ -121,6 +121,32 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         context.startService(Intent(context, SessionCaptureService::class.java).setAction(SessionCaptureService.ACTION_CONTINUE))
     }
 
+    fun askFullData() {
+        ExperimentRuntime.update { it.copy(confirm = true) }
+        TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+    }
+
+    fun cancelFullData() {
+        ExperimentRuntime.update { it.copy(confirm = false) }
+        TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+    }
+
+    fun confirmFullData() {
+        FullDataExperiment.request(getApplication())
+    }
+
+    fun showLiveTranscript() {
+        ExperimentRuntime.update { it.copy(showSpeakers = false) }
+        TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+    }
+
+    fun showSpeakerTranscript() {
+        if (ExperimentRuntime.state.lines.isNotEmpty()) {
+            ExperimentRuntime.update { it.copy(showSpeakers = true) }
+            TranscriptRuntime.update { it.copy(experiment = ExperimentRuntime.state) }
+        }
+    }
+
     fun grantRoleConsent() {
         RecognitionSettings(getApplication()).setRoleConsent(true)
         RoleAnalysis.request(getApplication(), finishing = false)

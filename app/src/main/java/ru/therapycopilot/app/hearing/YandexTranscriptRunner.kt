@@ -44,6 +44,10 @@ class YandexTranscriptRunner(private val context: Context) {
     private var lastAudioNanos = 0L
     private var safetyLocked = false
     private var permanentError: String? = null
+    private var partialCount = 0
+    private var finalCount = 0
+    private var refinementCount = 0
+    private var timedWords = 0
 
     fun run(stillRunning: () -> Boolean) {
         val settings = RecognitionSettings(context)
@@ -285,6 +289,7 @@ class YandexTranscriptRunner(private val context: Context) {
             partialMs = event.cursors.partialTimeMs
             when (event.kind) {
                 EventKind.PARTIAL -> {
+                    partialCount += 1
                     if (event.text.isBlank()) continue
                     if (speechStartedNanos == 0L) speechStartedNanos = System.nanoTime()
                     if (firstPartialMs == null && speechStartedNanos > 0L) {
@@ -294,6 +299,8 @@ class YandexTranscriptRunner(private val context: Context) {
                     live.showPartial(at, event.text)
                 }
                 EventKind.FINAL -> {
+                    finalCount += 1
+                    timedWords += event.words.size
                     val cursorEnd = maxOf(event.cursors.finalTimeMs, event.cursors.eouTimeMs, event.endMs)
                     val span = ru.therapycopilot.speech.RoleAudio.cursorSpan(event.startMs, event.endMs, lastFinalMs, cursorEnd)
                     lastFinalMs = maxOf(lastFinalMs, span.second)
@@ -314,6 +321,7 @@ class YandexTranscriptRunner(private val context: Context) {
                     lagSamples += StreamLag.recognitionLagSeconds(StreamAudioBus.capturedSamples, meetingProcessedSample())
                 }
                 EventKind.FINAL_REFINEMENT -> {
+                    refinementCount += 1
                     if (live.refine(incoming.sessionId, event.finalIndex, event.text)) persist(files)
                 }
                 EventKind.STATUS, EventKind.OTHER -> Unit
@@ -431,6 +439,16 @@ class YandexTranscriptRunner(private val context: Context) {
                 refineStatus = MeetingSpeakers.refineStatus,
                 unknownLines = live.finals().count { it.text.isNotBlank() && (it.speakerId.isBlank() || it.speakerId == "UNKNOWN" || it.mixed) },
                 voiceDecision = MeetingSpeakers.lastDecision,
+                partialCount = partialCount,
+                finalCount = finalCount,
+                refinementCount = refinementCount,
+                timedWords = timedWords,
+                embedCount = MeetingSpeakers.embedCount,
+                shownLines = live.visible().count { it.text.isNotBlank() },
+                longestLineMs = live.finals().maxOfOrNull { line ->
+                    (((line.endSamples - line.atSamples).coerceAtLeast(0)) * 1000L / 16_000L).toInt()
+                } ?: 0,
+                experiment = ExperimentRuntime.state,
             )
         }
     }

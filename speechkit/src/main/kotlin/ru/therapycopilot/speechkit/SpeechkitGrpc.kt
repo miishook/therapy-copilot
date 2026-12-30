@@ -21,7 +21,10 @@ class SpeechkitGrpc(
 ) {
     private val channel: ManagedChannel = OkHttpChannelBuilder.forAddress(host, port).build()
 
-    fun open(apiKey: String, listener: SpeechkitListener): SpeechkitCall {
+    fun open(apiKey: String, listener: SpeechkitListener): SpeechkitCall =
+        open(apiKey, listener, SpeechkitProto.sessionOptions())
+
+    fun open(apiKey: String, listener: SpeechkitListener, options: ByteArray): SpeechkitCall {
         val headers = Metadata()
         headers.put(AUTH, "Api-Key $apiKey")
         val intercepted = ClientInterceptors.intercept(channel, MetadataUtils.newAttachHeadersInterceptor(headers))
@@ -31,7 +34,7 @@ class SpeechkitGrpc(
             call.responses,
         )
         call.attach(requests)
-        call.send(SpeechkitProto.sessionOptions())
+        call.send(options)
         return call
     }
 
