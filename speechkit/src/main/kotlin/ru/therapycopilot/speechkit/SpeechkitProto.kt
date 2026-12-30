@@ -144,16 +144,42 @@ object SpeechkitProto {
         var text = ""
         var start = 0L
         var end = 0L
+        var wordStart = -1L
+        var wordEnd = 0L
         while (reader.hasMore()) {
             val tag = reader.readTag()
             when (tag ushr 3) {
+                1 -> {
+                    val word = parseWordTimes(reader.readBytes())
+                    if (wordStart < 0) wordStart = word.first
+                    if (word.second > wordEnd) wordEnd = word.second
+                }
                 2 -> text = reader.readBytes().toString(Charsets.UTF_8)
                 3 -> start = reader.readVarint()
                 4 -> end = reader.readVarint()
                 else -> reader.skip(tag and 7)
             }
         }
+        if (end <= start && wordStart >= 0 && wordEnd > wordStart) {
+            start = wordStart
+            end = wordEnd
+        }
         return ParsedText(text, start, end)
+    }
+
+    private fun parseWordTimes(bytes: ByteArray): Pair<Long, Long> {
+        val reader = ProtoReader(bytes)
+        var start = 0L
+        var end = 0L
+        while (reader.hasMore()) {
+            val tag = reader.readTag()
+            when (tag ushr 3) {
+                2 -> start = reader.readVarint()
+                3 -> end = reader.readVarint()
+                else -> reader.skip(tag and 7)
+            }
+        }
+        return start to end
     }
 
     private fun parseRefinement(bytes: ByteArray): Pair<String, Long> {

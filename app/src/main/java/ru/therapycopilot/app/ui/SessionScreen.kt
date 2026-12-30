@@ -85,6 +85,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
                     Text("Очередь: ${state.transcript.unsentSeconds} с")
                     Text("Поток: ${if (state.transcript.streamNumber == 0) "нет данных" else state.transcript.streamNumber}")
                     Text("Ошибок: ${state.transcript.errors}")
+                    Text("Сходство с голосом специалиста: ${state.transcript.voiceSimilarity.ifBlank { "нет данных" }}")
                     Text("Отчёт: ${state.transcript.report.ifBlank { "нет данных" }}")
                     OutlinedButton(onClick = {
                         val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; ${state.transcript.report}"

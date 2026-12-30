@@ -28,6 +28,23 @@ class SpeechkitProtoTest {
         assertEquals(EventKind.FINAL_REFINEMENT, refined.kind)
         assertEquals(3L, refined.finalIndex)
         assertEquals("Я думаю.", refined.text)
+        val timed = SpeechkitProto.parseResponse(eventWithWords())
+        assertEquals(100L, timed.startMs)
+        assertEquals(900L, timed.endMs)
+    }
+
+    private fun eventWithWords(): ByteArray {
+        val word = ByteArrayOutputStream()
+        writeVarint(word, 2, 100)
+        writeVarint(word, 3, 900)
+        val alternative = ByteArrayOutputStream()
+        writeMessage(alternative, 1, word.toByteArray())
+        writeBytes(alternative, 2, "да".toByteArray())
+        val update = ByteArrayOutputStream()
+        writeMessage(update, 1, alternative.toByteArray())
+        val response = ByteArrayOutputStream()
+        writeMessage(response, 5, update.toByteArray())
+        return response.toByteArray()
     }
 
     private fun event(field: Int, text: String, finalIndex: Int): ByteArray {

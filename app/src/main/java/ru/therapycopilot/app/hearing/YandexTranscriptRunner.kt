@@ -37,6 +37,8 @@ class YandexTranscriptRunner(private val context: Context) {
     private var receivedMs = 0L
     private var partialMs = 0L
     private var sessionOriginSample = 0L
+    private var lastFinalMs = 0L
+    private var lastSimilarity: Float? = null
     private var sessionBytes = 0
     private var sessionStartedNanos = 0L
     private var lastAudioNanos = 0L
@@ -98,6 +100,7 @@ class YandexTranscriptRunner(private val context: Context) {
                     streamNumber += 1
                     activeSession = "s$streamNumber"
                     sessionOriginSample = StreamAudioBus.sentSamples
+                    lastFinalMs = 0L
                     sessionBytes = 0
                     sessionStartedNanos = System.nanoTime()
                     val sessionId = activeSession
@@ -210,17 +213,20 @@ class YandexTranscriptRunner(private val context: Context) {
                     live.showPartial(at, event.text)
                 }
                 EventKind.FINAL -> {
-                    val at = sessionOriginSample + event.startMs * 16
-                    val end = sessionOriginSample + event.endMs * 16
+                    val cursorEnd = maxOf(event.cursors.finalTimeMs, event.cursors.eouTimeMs, event.endMs)
+                    val span = ru.therapycopilot.speech.RoleAudio.cursorSpan(event.startMs, event.endMs, lastFinalMs, cursorEnd)
+                    lastFinalMs = maxOf(lastFinalMs, span.second)
+                    val at = sessionOriginSample + span.first * 16
+                    val end = sessionOriginSample + span.second * 16
                     val note = if (SafetyDetector.matches(event.text)) {
                         safetyLocked = true
                         "сигнал безопасности"
                     } else {
                         ""
                     }
-                    if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, "неясно", event.text, note)) {
+                    val role = if (engine == null) "неясно" else roleFor(at, end, engine, files)
+                    if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, role, event.text, note)) {
                         persist(files)
-                        scheduleRole(incoming.sessionId, event.finalIndex, at, end, engine, files)
                     }
                     if (speechStartedNanos > 0L) finalLagMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
                     speechStartedNanos = 0L
@@ -234,26 +240,10 @@ class YandexTranscriptRunner(private val context: Context) {
         }
     }
 
-    private fun scheduleRole(
-        sessionId: String,
-        finalIndex: Long,
-        at: Long,
-        end: Long,
-        engine: SherpaEngine?,
-        files: SessionFiles,
-    ) {
-        if (engine == null) return
-        Thread {
-            val role = roleFor(at, end, engine)
-            live.updateRole(sessionId, finalIndex, role)
-            persist(files)
-            publish(TranscriptRuntime.state.value.status, TranscriptRuntime.state.value.connection)
-        }.start()
-    }
-
-    private fun roleFor(at: Long, end: Long, engine: SherpaEngine): String {
-        val length = (end - at).toInt().coerceAtLeast(1)
-        val pcm = StreamAudioBus.window.read(at, length) ?: return "неясно"
+    private fun roleFor(at: Long, end: Long, engine: SherpaEngine, files: SessionFiles): String {
+        val span = ru.therapycopilot.speech.RoleAudio.span(at, end, StreamAudioBus.capturedSamples)
+        val length = (span.second - span.first).toInt().coerceAtLeast(1)
+        val pcm = StreamAudioBus.window.read(span.first, length) ?: readSession(files, span.first, length) ?: return "неясно"
         val samples = FloatArray(pcm.size / 2) { index ->
             val lo = pcm[index * 2].toInt() and 0xff
             val hi = pcm[index * 2 + 1].toInt()
@@ -263,11 +253,37 @@ class YandexTranscriptRunner(private val context: Context) {
         }
         pcm.fill(0)
         val embedding = engine.embedding(samples)
-        val print = HearingRuntime.voicePrint ?: VoicePrintStore(context).current()
+        val print = HearingRuntime.voicePrint ?: VoicePrintStore(context).current()?.also { HearingRuntime.voicePrint = it }
         val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
+        lastSimilarity = similarity
         val duration = samples.size / 16_000f
         samples.fill(0f)
         return TranscriptJournal.roleTitle(RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds))
+    }
+
+    private fun readSession(files: SessionFiles, from: Long, samples: Int): ByteArray? {
+        val journal = files.journalPlain()
+        val snap = files.snapshot() ?: return null
+        var cursor = 0L
+        val out = ByteArray(samples * 2)
+        var written = 0
+        for (name in snap.chunks) {
+            val count = ru.therapycopilot.speech.SessionJournal.chunkSamples(journal, name)
+            val chunkStart = cursor
+            val chunkEnd = cursor + count
+            cursor = chunkEnd
+            if (chunkEnd <= from || chunkStart >= from + samples) continue
+            val pcm = files.readChunk(name)
+            val localFrom = ((from - chunkStart).coerceAtLeast(0)).toInt()
+            val localTo = minOf(count, (from + samples - chunkStart).toInt())
+            val bytes = (localTo - localFrom) * 2
+            if (bytes > 0 && localFrom * 2 + bytes <= pcm.size) {
+                pcm.copyInto(out, written, localFrom * 2, localFrom * 2 + bytes)
+                written += bytes
+            }
+            pcm.fill(0)
+        }
+        return if (written >= 2) out.copyOf(written) else null
     }
 
     private fun meetingProcessedSample(): Long = sessionOriginSample + partialMs * 16
@@ -310,6 +326,7 @@ class YandexTranscriptRunner(private val context: Context) {
                 gaps = gaps,
                 receivedSeconds = (receivedMs / 1000L).toInt(),
                 report = report(lag),
+                voiceSimilarity = lastSimilarity?.let { "%.2f".format(it) } ?: "нет данных",
             )
         }
     }

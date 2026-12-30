@@ -25,6 +25,7 @@ data class TranscriptLiveState(
     val gaps: Int = 0,
     val receivedSeconds: Int = 0,
     val report: String = "",
+    val voiceSimilarity: String = "",
 )
 
 object TranscriptRuntime {
