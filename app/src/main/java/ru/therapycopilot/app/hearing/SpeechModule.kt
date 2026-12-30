@@ -191,7 +191,6 @@ class LiveSpeech(
         val role = if (mode == CaptureMode.ENROLL) HeardRole.SPECIALIST
         else RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds)
         val utterance = LiveUtterance(id, role, result.text.ifBlank { "…" }, duration, latency, similarity, result.fallback, result.tokens)
-        ru.therapycopilot.app.meeting.MeetingTally.record(utterance)
         val warning = cloud.warning()
         HearingRuntime.update { current ->
             current.copy(

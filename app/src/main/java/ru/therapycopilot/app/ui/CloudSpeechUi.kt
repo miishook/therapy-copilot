@@ -42,7 +42,6 @@ import ru.therapycopilot.speech.ComparisonScript
 
 @Composable
 fun UtteranceNote(line: LiveUtterance) {
-    if (!ru.therapycopilot.app.BuildConfig.LAB) return
     Text(
         SpeechModule.note(line.latencyMs, line.tokens, line.fallback),
         style = MaterialTheme.typography.bodySmall,

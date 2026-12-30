@@ -15,7 +15,6 @@
 - Нет телеметрии, аккаунтов и фоновой работы без уведомления. Запись звука не зависит от доступности сети.
 - Ключ GigaChat, токен и тела ответов API не попадают в репозиторий, APK, `BuildConfig`, ресурсы, CI, отчёты и логи. Ключ не запрашивай в чате. Владелец вводит его только на своём телефоне.
 - Очистка на телефоне не удаляет данные у провайдера.
-- До отдельного PR после вливания в `main` в коде ещё остаются сборка Offline, наушник и прежний экран встречи. Их правила — как в версии 0.4.5.
 
 ## Сборка
 
@@ -24,10 +23,10 @@
 ```bash
 bash tools/fetch-speech-deps.sh
 ./gradlew :hint-core:test :gigachat:test :speech:test :audio-out:test
-./gradlew :app:assembleLabDebug
+./gradlew :app:assembleDebug
 ```
 
-До PR с удалением лишнего CI по-прежнему собирает и `offlineDebug`. Целевая сборка одна: `labDebug`, с `INTERNET` и GigaChat после явного согласия. Сборка для телефона идёт в GitHub Actions, workflow `.github/workflows/android-debug.yml`. Не публикуй релиз и не вливай ветку самостоятельно. Не удаляй ветки и не делай force push.
+Сборка одна: `debug`, с `INTERNET` и GigaChat после явного согласия. Идентификатор приложения остаётся `ru.therapycopilot.app.lab`, чтобы обновление ставилось поверх установленной Lab. Сборка для телефона идёт в GitHub Actions, workflow `.github/workflows/android-debug.yml`, артефакт `therapy-copilot-debug`. Не публикуй релиз и не вливай ветку самостоятельно. Не удаляй ветки и не делай force push.
 
 ## Тесты
 

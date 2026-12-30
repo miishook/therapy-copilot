@@ -79,7 +79,7 @@ class SoundCheckViewModel(application: Application) : AndroidViewModel(applicati
                         secondsLeft = seconds(buffer.size),
                     )
                 }
-                playAndFinish(current, buffer, recognizeAfter = ru.therapycopilot.app.BuildConfig.LAB)
+                playAndFinish(current, buffer, recognizeAfter = true)
             } finally {
                 synchronized(lock) { if (audio !== buffer) buffer.clear() }
             }

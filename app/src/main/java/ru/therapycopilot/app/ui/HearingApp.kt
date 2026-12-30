@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ru.therapycopilot.app.cue.CueViewModel
 import ru.therapycopilot.app.hearing.CaptureMode
 import ru.therapycopilot.app.hearing.HearingScreen
 import ru.therapycopilot.app.hearing.HearingViewModel
@@ -35,11 +34,9 @@ import ru.therapycopilot.speech.HeardRole
 @Composable
 fun HearingApp(
     viewModel: HearingViewModel,
-    cueViewModel: CueViewModel,
     screenshotsAllowed: Boolean,
     onScreenshotsAllowed: (Boolean) -> Unit,
     onBackToStand: () -> Unit,
-    onOpenMeeting: () -> Unit = {},
     onOpenSoundCheck: () -> Unit = {},
     onOpenComparison: () -> Unit = {},
 ) {
@@ -96,17 +93,13 @@ fun HearingApp(
             Text(state.modelMessage)
             Text(if (state.printReady) "Отпечаток голоса есть." else "Отпечатка голоса ещё нет.")
             Button(onClick = onOpenSoundCheck, enabled = !state.live.recording) { Text("Проверка звука") }
-            if (ru.therapycopilot.app.BuildConfig.LAB) {
-                Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Тест качества распознавания") }
-            }
+            Button(onClick = onOpenComparison, enabled = !state.live.recording) { Text("Тест качества распознавания") }
             RecognitionStatus(viewModel)
             MicPicker(viewModel, enabled = !state.live.recording)
             Button(onClick = { importLauncher.launch(arrayOf("application/zip")) }) { Text("Импортировать архив модели") }
             Button(onClick = { viewModel.open(HearingScreen.ENROLL) }, enabled = state.modelsReady) { Text("Записать голос специалиста") }
             Button(onClick = { viewModel.open(HearingScreen.CALIBRATE) }, enabled = state.modelsReady && state.printReady) { Text("Калибровка") }
             Button(onClick = { viewModel.open(HearingScreen.LISTEN) }, enabled = state.modelsReady && state.printReady) { Text("Слушать разговор") }
-            Button(onClick = { viewModel.open(HearingScreen.CUE) }, enabled = state.modelsReady && state.printReady) { Text("Наушник") }
-            Button(onClick = onOpenMeeting, enabled = state.modelsReady && state.printReady) { Text("Ролевая встреча") }
         }
         HearingScreen.ENROLL -> {
             OutlinedButton(onClick = { viewModel.open(HearingScreen.HOME) }) { Text("Назад") }
@@ -176,14 +169,6 @@ fun HearingApp(
             Text(state.live.status)
             state.live.error?.let { Text(it) }
             UtteranceList(viewModel, state.live.utterances)
-        }
-        HearingScreen.CUE -> {
-            CueScreen(
-                cueViewModel = cueViewModel,
-                hearingViewModel = viewModel,
-                onStartListen = { startWithPermission(CaptureMode.LISTEN) },
-                onBack = { viewModel.open(HearingScreen.HOME) },
-            )
         }
     }
 }
