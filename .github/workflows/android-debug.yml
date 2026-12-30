@@ -29,7 +29,7 @@ jobs:
         run: bash tools/fetch-speech-deps.sh
 
       - name: JVM tests
-        run: ./gradlew :hint-core:test :gigachat:test :speech:test :salute:test :audio-out:test --stacktrace
+        run: ./gradlew :hint-core:test :gigachat:test :speech:test :speechkit:test :audio-out:test --stacktrace
 
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug --stacktrace

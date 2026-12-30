@@ -1,0 +1,324 @@
+package ru.therapycopilot.app.hearing
+
+import android.content.Context
+import io.grpc.Status
+import ru.therapycopilot.hint.safety.SafetyDetector
+import ru.therapycopilot.speech.RoleClassifier
+import ru.therapycopilot.speech.StreamLag
+import ru.therapycopilot.speech.TranscriptJournal
+import ru.therapycopilot.speechkit.EventKind
+import ru.therapycopilot.speechkit.SpeechkitCall
+import ru.therapycopilot.speechkit.SpeechkitEvent
+import ru.therapycopilot.speechkit.SpeechkitException
+import ru.therapycopilot.speechkit.SpeechkitGrpc
+import ru.therapycopilot.speechkit.SpeechkitListener
+import ru.therapycopilot.speechkit.SpeechkitProto
+import ru.therapycopilot.speechkit.StreamRotation
+import ru.therapycopilot.speechkit.speechkitStatusMessage
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/** Streams captured PCM to Yandex SpeechKit. GigaChat is not used for this audio. */
+class YandexTranscriptRunner(private val context: Context) {
+    private data class Incoming(val sessionId: String, val event: SpeechkitEvent)
+
+    private val events = ConcurrentLinkedQueue<Incoming>()
+    @Volatile private var closed: Status? = null
+    @Volatile private var activeSession = ""
+    private val live = ru.therapycopilot.speech.LiveTranscript()
+    private val lagSamples = ArrayList<Int>()
+    private var streamNumber = 0
+    private var plannedRotations = 0
+    private var reconnects = 0
+    private var errors = 0
+    private var gaps = 0
+    private var firstPartialMs: Int? = null
+    private var finalLagMs: Int? = null
+    private var speechStartedNanos = 0L
+    private var receivedMs = 0L
+    private var partialMs = 0L
+    private var sessionOriginSample = 0L
+    private var sessionBytes = 0
+    private var sessionStartedNanos = 0L
+    private var lastAudioNanos = 0L
+    private var safetyLocked = false
+    private var permanentError: String? = null
+
+    fun run(stillRunning: () -> Boolean) {
+        val settings = RecognitionSettings(context)
+        val files = SessionFiles(context)
+        live.restore(TranscriptJournal.parse(files.transcriptText()).lines, 0L)
+        val grpc = SpeechkitGrpc()
+        var call: SpeechkitCall? = null
+        var engine: SherpaEngine? = null
+        try {
+            while (stillRunning()) {
+                val snap = files.snapshot() ?: break
+                val key = settings.yandexKeys.readKey()
+                if (key.isNullOrBlank()) {
+                    publish("Нет API-ключа Yandex SpeechKit.", "нет ключа")
+                    if (!snap.open && !StreamAudioBus.active) break
+                    Thread.sleep(500)
+                    continue
+                }
+                permanentError?.let {
+                    publish(it, "ошибка")
+                    if (!snap.open && !StreamAudioBus.active) break
+                    Thread.sleep(800)
+                    continue
+                }
+                if (safetyLocked) {
+                    publish("Сигнал безопасности. Звук в Yandex SpeechKit больше не отправляется.", "остановлено")
+                    if (!snap.open && !StreamAudioBus.active) break
+                    Thread.sleep(400)
+                    continue
+                }
+                val paused = !StreamAudioBus.active && snap.open
+                if (paused) {
+                    call?.finish()
+                    call = null
+                    publish("Распознавание на паузе.", "пауза")
+                    Thread.sleep(200)
+                    continue
+                }
+                if (call == null || closed != null) {
+                    if (closed != null && closed?.code != Status.Code.OK) {
+                        val mapped = speechkitStatusMessage(closed!!.code, closed!!.description)
+                        errors += 1
+                        if (mapped.permanent) {
+                            permanentError = mapped.userMessage
+                            publish(mapped.userMessage, "ошибка")
+                            continue
+                        }
+                        reconnects += 1
+                        live.showGap(meetingProcessedSample(), "связь с Yandex SpeechKit оборвалась")
+                        persist(files)
+                    }
+                    closed = null
+                    call?.finish()
+                    streamNumber += 1
+                    activeSession = "s$streamNumber"
+                    sessionOriginSample = StreamAudioBus.sentSamples
+                    sessionBytes = 0
+                    sessionStartedNanos = System.nanoTime()
+                    val sessionId = activeSession
+                    call = grpc.open(key, object : SpeechkitListener {
+                        override fun onEvent(event: SpeechkitEvent) {
+                            events += Incoming(sessionId, event)
+                        }
+                        override fun onClosed(status: Status) {
+                            closed = status
+                        }
+                    })
+                    publish("Yandex SpeechKit слушает поток.", "активно")
+                }
+                drain(files, engine ?: ModelStore(context).readyRoot()?.let { SherpaEngine(it).also { created -> engine = created } })
+                maybeCatchUp()
+                val want = if (!snap.open && !StreamAudioBus.active) SpeechkitProto.CHUNK_BYTES / 2 else SpeechkitProto.CHUNK_BYTES / 2
+                val chunk = StreamAudioBus.window.read(StreamAudioBus.sentSamples, want)
+                val ready = chunk != null && (chunk.size >= SpeechkitProto.CHUNK_BYTES || (!snap.open && !StreamAudioBus.active && chunk.size >= 2))
+                if (ready && chunk != null) {
+                    val offered = StreamAudioBus.lastCaptureNanos
+                    call!!.send(SpeechkitProto.audioChunk(chunk))
+                    StreamAudioBus.sentSamples += chunk.size / 2
+                    sessionBytes += chunk.size
+                    StreamAudioBus.lastSendNanos = System.nanoTime()
+                    lastAudioNanos = StreamAudioBus.lastSendNanos
+                    if (offered > 0L) StreamAudioBus.lastQueueWaitMs = StreamLag.millis(offered, StreamAudioBus.lastSendNanos)
+                    chunk.fill(0)
+                    val sentMs = (StreamAudioBus.sentSamples - sessionOriginSample) * 1000L / 16_000L
+                    val pauseMs = if (lastAudioNanos == 0L) 0L else 0L
+                    if (StreamRotation.shouldRotate(sentMs, sessionBytes, pauseMs = recentPauseMs(), force = false)) {
+                        plannedRotations += 1
+                        finishSession(call, files, engine)
+                        call = null
+                    }
+                } else if (!snap.open && !StreamAudioBus.active) {
+                    finishSession(call, files, engine)
+                    call = null
+                    if (meetingProcessedSample() + 16_000 < StreamAudioBus.capturedSamples) {
+                        live.showGap(meetingProcessedSample(), "часть записи не расшифрована")
+                        persist(files)
+                        gaps += 1
+                    }
+                    break
+                } else {
+                    Thread.sleep(40)
+                }
+                publish("Yandex SpeechKit слушает поток.", if (closed == null) "активно" else "обрыв")
+            }
+        } catch (error: Exception) {
+            val message = (error as? SpeechkitException)?.userMessage ?: "Распознавание Yandex SpeechKit остановилось."
+            errors += 1
+            publish(message, "ошибка")
+        } finally {
+            runCatching { call?.finish() }
+            grpc.shutdown()
+            engine?.release()
+        }
+    }
+
+    private fun recentPauseMs(): Long {
+        val tail = StreamAudioBus.window.read((StreamAudioBus.capturedSamples - 6_400).coerceAtLeast(0), 6_400) ?: return 0L
+        var energy = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < tail.size) {
+            val value = (tail[i].toInt() and 0xff) or (tail[i + 1].toInt() shl 8)
+            val signed = if (value > 32767) value - 65536 else value
+            energy += signed.toDouble() * signed
+            count += 1
+            i += 2
+        }
+        tail.fill(0)
+        val rms = if (count == 0) 0.0 else kotlin.math.sqrt(energy / count)
+        return if (rms < 700.0) 400L else 0L
+    }
+
+    private fun maybeCatchUp() {
+        val behind = StreamAudioBus.capturedSamples - StreamAudioBus.sentSamples
+        if (behind <= 8L * 16_000L) return
+        live.showGap(StreamAudioBus.sentSamples, "участок не успел уйти в распознавание")
+        gaps += 1
+        StreamAudioBus.sentSamples = (StreamAudioBus.capturedSamples - 2L * 16_000L).coerceAtLeast(StreamAudioBus.sentSamples)
+    }
+
+    private fun finishSession(call: SpeechkitCall?, files: SessionFiles, engine: SherpaEngine?) {
+        call?.finish()
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (closed == null && System.nanoTime() < deadline) {
+            drain(files, engine)
+            Thread.sleep(40)
+        }
+        drain(files, engine)
+        closed = null
+    }
+
+    private fun drain(files: SessionFiles, engine: SherpaEngine?) {
+        while (true) {
+            val incoming = events.poll() ?: break
+            val event = incoming.event
+            receivedMs = event.cursors.receivedDataMs
+            partialMs = event.cursors.partialTimeMs
+            when (event.kind) {
+                EventKind.PARTIAL -> {
+                    if (event.text.isBlank()) continue
+                    if (speechStartedNanos == 0L) speechStartedNanos = System.nanoTime()
+                    if (firstPartialMs == null && speechStartedNanos > 0L) {
+                        firstPartialMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
+                    }
+                    val at = sessionOriginSample + event.startMs * 16
+                    live.showPartial(at, event.text)
+                }
+                EventKind.FINAL -> {
+                    val at = sessionOriginSample + event.startMs * 16
+                    val end = sessionOriginSample + event.endMs * 16
+                    val note = if (SafetyDetector.matches(event.text)) {
+                        safetyLocked = true
+                        "сигнал безопасности"
+                    } else {
+                        ""
+                    }
+                    if (live.showFinal(incoming.sessionId, event.finalIndex, at, end, "неясно", event.text, note)) {
+                        persist(files)
+                        scheduleRole(incoming.sessionId, event.finalIndex, at, end, engine, files)
+                    }
+                    if (speechStartedNanos > 0L) finalLagMs = StreamLag.millis(speechStartedNanos, System.nanoTime())
+                    speechStartedNanos = 0L
+                    lagSamples += StreamLag.recognitionLagSeconds(StreamAudioBus.capturedSamples, meetingProcessedSample())
+                }
+                EventKind.FINAL_REFINEMENT -> {
+                    if (live.refine(incoming.sessionId, event.finalIndex, event.text)) persist(files)
+                }
+                EventKind.STATUS, EventKind.OTHER -> Unit
+            }
+        }
+    }
+
+    private fun scheduleRole(
+        sessionId: String,
+        finalIndex: Long,
+        at: Long,
+        end: Long,
+        engine: SherpaEngine?,
+        files: SessionFiles,
+    ) {
+        if (engine == null) return
+        Thread {
+            val role = roleFor(at, end, engine)
+            live.updateRole(sessionId, finalIndex, role)
+            persist(files)
+            publish(TranscriptRuntime.state.value.status, TranscriptRuntime.state.value.connection)
+        }.start()
+    }
+
+    private fun roleFor(at: Long, end: Long, engine: SherpaEngine): String {
+        val length = (end - at).toInt().coerceAtLeast(1)
+        val pcm = StreamAudioBus.window.read(at, length) ?: return "неясно"
+        val samples = FloatArray(pcm.size / 2) { index ->
+            val lo = pcm[index * 2].toInt() and 0xff
+            val hi = pcm[index * 2 + 1].toInt()
+            var value = (hi shl 8) or lo
+            if (value > 32767) value -= 65536
+            value / 32768f
+        }
+        pcm.fill(0)
+        val embedding = engine.embedding(samples)
+        val print = HearingRuntime.voicePrint ?: VoicePrintStore(context).current()
+        val similarity = if (embedding != null && print != null) RoleClassifier.cosine(embedding, print) else null
+        val duration = samples.size / 16_000f
+        samples.fill(0f)
+        return TranscriptJournal.roleTitle(RoleClassifier.classify(similarity, duration, overlap = false, HearingRuntime.thresholds))
+    }
+
+    private fun meetingProcessedSample(): Long = sessionOriginSample + partialMs * 16
+
+    private fun persist(files: SessionFiles) {
+        var text = TranscriptJournal.empty()
+        val lines = live.finals()
+        lines.forEachIndexed { index, line ->
+            text = TranscriptJournal.add(text, "live-$index", line.atSamples, 0, line.role, line.text, line.note)
+        }
+        files.writeTranscript(text)
+    }
+
+    private fun publish(status: String, connection: String) {
+        val captured = StreamAudioBus.capturedSamples
+        val processed = meetingProcessedSample()
+        val lag = StreamLag.recognitionLagSeconds(captured, processed)
+        TranscriptRuntime.update {
+            it.copy(
+                running = true,
+                status = status,
+                lagSeconds = lag,
+                lines = live.visible(),
+                engine = "Yandex SpeechKit",
+                connection = connection,
+                processedSeconds = (processed / 16_000L).toInt(),
+                unsentSeconds = StreamLag.unsentSeconds(captured, StreamAudioBus.sentSamples),
+                reconnects = reconnects,
+                errors = errors,
+                sendLagMs = if (StreamAudioBus.lastSendNanos > 0L && StreamAudioBus.lastCaptureNanos > 0L) {
+                    StreamLag.millis(StreamAudioBus.lastCaptureNanos, StreamAudioBus.lastSendNanos)
+                } else {
+                    -1
+                },
+                firstPartialMs = firstPartialMs ?: -1,
+                finalLagMs = finalLagMs ?: -1,
+                queueWaitMs = StreamAudioBus.lastQueueWaitMs,
+                streamNumber = streamNumber,
+                plannedRotations = plannedRotations,
+                gaps = gaps,
+                receivedSeconds = (receivedMs / 1000L).toInt(),
+                report = report(lag),
+            )
+        }
+    }
+
+    private fun report(lag: Int): String {
+        if (lagSamples.isEmpty()) return "нет данных"
+        val sorted = lagSamples.sorted()
+        val median = sorted[sorted.size / 2]
+        val p95 = sorted[((sorted.size - 1) * 95) / 100]
+        return "медиана $median с, 95% $p95 с, максимум ${sorted.last()} с, сейчас $lag с"
+    }
+}

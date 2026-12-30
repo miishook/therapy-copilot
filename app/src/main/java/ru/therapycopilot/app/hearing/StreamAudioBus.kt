@@ -2,7 +2,7 @@ package ru.therapycopilot.app.hearing
 
 import ru.therapycopilot.speech.PcmWindow
 
-/** Microphone bytes for SaluteSpeech. Capture never waits for the network. */
+/** Microphone bytes for streaming recognition. Capture never waits for the network. */
 object StreamAudioBus {
     val window = PcmWindow()
     @Volatile var active: Boolean = false

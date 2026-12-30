@@ -71,7 +71,7 @@ class SessionCaptureService : Service() {
         userStop = false
         pausedReason = null
         StreamAudioBus.reset()
-        StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.SALUTE
+        StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.YANDEX
         watchCalls()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")

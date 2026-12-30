@@ -78,18 +78,19 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
         if (showDiagnostics) {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Диагностика распознавания", style = MaterialTheme.typography.titleMedium)
                     Text("Движок: ${state.transcript.engine.ifBlank { engine.title }}")
-                    Text("Соединение: ${state.transcript.connection.ifBlank { "нет" }}")
-                    Text("Встреча: ${state.live.seconds} с")
-                    Text("Распознано до: ${state.transcript.processedSeconds} с")
-                    Text("Задержка: ${state.transcript.lagSeconds} с")
-                    Text("Не отправлено: ${state.transcript.unsentSeconds} с")
-                    Text("Переподключений: ${state.transcript.reconnects}")
+                    Text("Соединение: ${state.transcript.connection.ifBlank { "нет данных" }}")
+                    Text("Задержка живого распознавания: ${state.transcript.lagSeconds} с")
+                    Text("Очередь: ${state.transcript.unsentSeconds} с")
+                    Text("Поток: ${if (state.transcript.streamNumber == 0) "нет данных" else state.transcript.streamNumber}")
                     Text("Ошибок: ${state.transcript.errors}")
-                    Text("Отправка: ${state.transcript.sendLagMs} мс")
-                    Text("Первый промежуточный текст: ${state.transcript.firstPartialMs} мс")
-                    Text("Окончательная реплика: ${state.transcript.finalLagMs} мс")
-                    Text("Ожидание в очереди: ${state.transcript.queueWaitMs} мс")
+                    Text("Отчёт: ${state.transcript.report.ifBlank { "нет данных" }}")
+                    OutlinedButton(onClick = {
+                        val text = "движок=${state.transcript.engine}; соединение=${state.transcript.connection}; задержка=${state.transcript.lagSeconds}; очередь=${state.transcript.unsentSeconds}; поток=${state.transcript.streamNumber}; смены=${state.transcript.plannedRotations}; переподключения=${state.transcript.reconnects}; ошибки=${state.transcript.errors}; пропуски=${state.transcript.gaps}; ${state.transcript.report}"
+                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("диагностика", text))
+                    }) { Text("Скопировать технический отчёт") }
                 }
             }
         }
@@ -97,7 +98,7 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             val at = (line.atSamples / 16_000L).toInt()
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val role = if (line.partial) "предварительно" else line.role.ifBlank { "неясно" }
+                    val role = if (line.partial) "предварительно" else displayRole(line.role)
                     Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     Text(
                         line.text.ifBlank { "…" },
@@ -129,13 +130,19 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
 }
 
 private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine): String = when (engine) {
-    ru.therapycopilot.app.hearing.RecognitionEngine.SALUTE -> "Звук для расшифровки отправляется в SaluteSpeech."
+    ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Звук для расшифровки отправляется в Yandex SpeechKit. Текст подсказки позже уйдёт в GigaChat только по кнопке."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
 }
 
+private fun displayRole(role: String): String = when (role) {
+    "специалист" -> "Терапевт"
+    "собеседник", "клиент" -> "Клиент"
+    else -> "Не определено"
+}
+
 private fun engineLine(engine: ru.therapycopilot.app.hearing.RecognitionEngine, tokens: Int): String = when (engine) {
-    ru.therapycopilot.app.hearing.RecognitionEngine.SALUTE -> "Расшифровка идёт через SaluteSpeech."
+    ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Расшифровка идёт через Yandex SpeechKit."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Токены за расшифровку: $tokens. Звук отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Расшифровка идёт на телефоне."
 }
