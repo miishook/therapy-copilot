@@ -34,14 +34,29 @@ class SessionCaptureService : Service() {
     private var selectedInputName = ""
     private var modeListener: AudioManager.OnModeChangedListener? = null
     @Volatile private var userStop = false
+    @Volatile private var userPaused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             userStop = true
+            userPaused = false
             stopCapture(finish = true)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_PAUSE) {
+            userPaused = true
+            pausedReason = "пауза"
+            StreamAudioBus.active = false
+            publish(SessionFiles(this), "Запись приостановлена.")
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_CONTINUE) {
+            userPaused = false
+            StreamAudioBus.active = RecognitionSettings(this).engine() == RecognitionEngine.YANDEX
+            publish(SessionFiles(this), "Идёт запись сессии. Можно погасить экран.")
             return START_NOT_STICKY
         }
         selectedInputId = intent?.getIntExtra(EXTRA_INPUT_ID, -1) ?: -1
@@ -89,6 +104,16 @@ class SessionCaptureService : Service() {
             while (running) {
                 val snap = files.snapshot() ?: break
                 if (snap.samples >= SessionJournal.MAX_SAMPLES) break
+                if (userPaused) {
+                    if (pausedReason != "пауза") {
+                        flush(files, pending)
+                        pausedReason = "пауза"
+                        record = close(record)
+                        publish(files, "Запись приостановлена.")
+                    }
+                    Thread.sleep(200)
+                    continue
+                }
                 val reason = pauseReason(record)
                 if (reason != null) {
                     if (pausedReason == null) {
@@ -292,6 +317,8 @@ class SessionCaptureService : Service() {
 
     companion object {
         const val ACTION_STOP = "ru.therapycopilot.app.STOP_SESSION"
+        const val ACTION_PAUSE = "ru.therapycopilot.app.PAUSE_SESSION"
+        const val ACTION_CONTINUE = "ru.therapycopilot.app.CONTINUE_SESSION"
         const val EXTRA_INPUT_ID = "input_id"
         const val EXTRA_INPUT_TYPE = "input_type"
         const val EXTRA_INPUT_NAME = "input_name"

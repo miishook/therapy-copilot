@@ -76,9 +76,12 @@ class YandexTranscriptRunner(private val context: Context) {
                 }
                 val paused = !StreamAudioBus.active && snap.open
                 if (paused) {
-                    call?.finish()
-                    call = null
-                    publish("Распознавание на паузе.", "пауза")
+                    if (call != null) {
+                        finishSession(call, files, engine)
+                        call = null
+                        RoleAnalysis.request(context, finishing = false)
+                    }
+                    publish("Запись приостановлена.", "пауза")
                     Thread.sleep(200)
                     continue
                 }
@@ -143,6 +146,7 @@ class YandexTranscriptRunner(private val context: Context) {
                         persist(files)
                         gaps += 1
                     }
+                    RoleAnalysis.request(context, finishing = true)
                     break
                 } else {
                     Thread.sleep(40)
@@ -292,7 +296,7 @@ class YandexTranscriptRunner(private val context: Context) {
         var text = TranscriptJournal.empty()
         val lines = live.finals()
         lines.forEachIndexed { index, line ->
-            text = TranscriptJournal.add(text, "live-$index", line.atSamples, 0, line.role, line.text, line.note)
+            text = TranscriptJournal.addLine(text, line)
         }
         files.writeTranscript(text)
     }

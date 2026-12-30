@@ -7,6 +7,13 @@ data class TranscriptLine(
     val text: String,
     val note: String = "",
     val partial: Boolean = false,
+    val id: String = "",
+    val endSamples: Long = 0,
+    val speakerId: String = "",
+    val voiceRole: String = "",
+    val roleSource: String = "",
+    val manual: Boolean = false,
+    val textVersion: Int = 1,
 )
 
 data class TranscriptSnapshot(
@@ -27,6 +34,13 @@ object TranscriptJournal {
         var at = 0L
         var role = "неясно"
         var note = ""
+        var id = ""
+        var end = 0L
+        var speaker = ""
+        var voice = ""
+        var source = ""
+        var manual = false
+        var version = 1
         for (line in text.lineSequence()) {
             when {
                 line.startsWith("done=") -> done += line.substringAfter("done=")
@@ -34,20 +48,47 @@ object TranscriptJournal {
                 line.startsWith("chunk=") -> chunk = line.substringAfter("chunk=")
                 line.startsWith("role=") -> role = shownRole(line.substringAfter("role="))
                 line.startsWith("note=") -> note = line.substringAfter("note=")
+                line.startsWith("id=") -> id = line.substringAfter("id=")
+                line.startsWith("end=") -> end = line.substringAfter("end=").toLongOrNull() ?: 0L
+                line.startsWith("speaker=") -> speaker = line.substringAfter("speaker=")
+                line.startsWith("voice=") -> voice = line.substringAfter("voice=")
+                line.startsWith("source=") -> source = line.substringAfter("source=")
+                line.startsWith("manual=") -> manual = line.substringAfter("manual=") == "1"
+                line.startsWith("version=") -> version = line.substringAfter("version=").toIntOrNull() ?: 1
                 line.startsWith("samples=") -> samples += line.substringAfter("samples=").toLongOrNull() ?: 0L
                 line.startsWith("text=") -> {
-                    lines += TranscriptLine(chunk, at, role, line.substringAfter("text="), note)
+                    val stable = id.ifBlank { "line-${lines.size + 1}" }
+                    lines += TranscriptLine(chunk, at, role, line.substringAfter("text="), note, id = stable, endSamples = end, speakerId = speaker, voiceRole = voice, roleSource = source, manual = manual, textVersion = version)
                     note = ""
+                    id = ""
+                    end = 0L
+                    speaker = ""
+                    voice = ""
+                    source = ""
+                    manual = false
+                    version = 1
                 }
             }
         }
         return TranscriptSnapshot(done, lines, samples)
     }
 
-    fun add(text: String, chunk: String, atSamples: Long, samples: Int, role: String, spoken: String, note: String = ""): String {
-        val safe = spoken.replace('\n', ' ').replace('\r', ' ').trim()
-        val mark = note.replace('\n', ' ').trim()
-        return text.trimEnd() + "\ndone=$chunk\nat=$atSamples\nchunk=$chunk\nsamples=$samples\nrole=$role\nnote=$mark\ntext=$safe\n"
+    fun add(text: String, chunk: String, atSamples: Long, samples: Int, role: String, spoken: String, note: String = ""): String =
+        addLine(text, TranscriptLine(chunk, atSamples, role, spoken, note), samples)
+
+    fun addLine(text: String, line: TranscriptLine, samples: Int = 0): String {
+        val safe = line.text.replace('\n', ' ').replace('\r', ' ').trim()
+        val mark = line.note.replace('\n', ' ').trim()
+        return text.trimEnd() +
+            "\ndone=${line.chunk}\nat=${line.atSamples}\nchunk=${line.chunk}\nsamples=$samples\nrole=${line.role}\nnote=$mark" +
+            "\nid=${line.id}\nend=${line.endSamples}\nspeaker=${line.speakerId}\nvoice=${line.voiceRole}\nsource=${line.roleSource}" +
+            "\nmanual=${if (line.manual) 1 else 0}\nversion=${line.textVersion}\ntext=$safe\n"
+    }
+
+    fun writeAll(lines: List<TranscriptLine>): String {
+        var text = empty()
+        for (line in lines.filter { !it.partial }) text = addLine(text, line)
+        return text
     }
 
     fun nextChunk(sessionChunks: List<String>, done: List<String>): String? =
@@ -65,7 +106,7 @@ object TranscriptJournal {
     /** Session screen keeps an unknown role unknown. */
     fun shownRole(role: String): String = when (role) {
         "специалист" -> "специалист"
-        "собеседник", "клиент" -> "собеседник"
+        "собеседник", "клиент" -> "клиент"
         else -> "неясно"
     }
 }

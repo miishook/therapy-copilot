@@ -52,7 +52,17 @@ class LiveTranscript {
         finals += Stored(
             sessionId,
             finalIndex,
-            TranscriptLine("live", atSamples, TranscriptJournal.shownRole(role), clean, note),
+            TranscriptLine(
+                "live",
+                atSamples,
+                TranscriptJournal.shownRole(role),
+                clean,
+                note,
+                id = "$sessionId-$finalIndex",
+                endSamples = endSamples,
+                voiceRole = TranscriptJournal.shownRole(role),
+                roleSource = "голос",
+            ),
         )
         finals.sortBy { it.line.atSamples }
         if (endSamples > lastFinalEnd) lastFinalEnd = endSamples
@@ -63,7 +73,7 @@ class LiveTranscript {
         val clean = text.trim()
         if (clean.isEmpty()) return false
         val existing = finals.firstOrNull { it.sessionId == sessionId && it.finalIndex == finalIndex } ?: return false
-        existing.line = existing.line.copy(text = clean)
+        existing.line = existing.line.copy(text = clean, textVersion = existing.line.textVersion + 1)
         return true
     }
 

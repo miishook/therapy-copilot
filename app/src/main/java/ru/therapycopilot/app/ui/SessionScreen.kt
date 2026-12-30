@@ -100,7 +100,14 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val role = if (line.partial) "предварительно" else displayRole(line.role)
-                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text("${at / 60}:${"%02d".format(at % 60)} · $role", color = roleColor(line.role, line.partial), style = MaterialTheme.typography.labelLarge)
+                    if (!line.partial && line.id.isNotBlank()) {
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { session.correctRole(line.id, "специалист") }) { Text("Специалист") }
+                            OutlinedButton(onClick = { session.correctRole(line.id, "клиент") }) { Text("Клиент") }
+                            OutlinedButton(onClick = { session.correctRole(line.id, "неясно") }) { Text("Не определено") }
+                        }
+                    }
                     Text(
                         line.text.ifBlank { "…" },
                         color = if (line.partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -111,8 +118,16 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
         }
         if (state.live.status.isNotEmpty()) Text(state.live.status)
         if (state.message.isNotEmpty()) Text(state.message)
-        if (state.live.recording) {
-            Button(onClick = session::stop) { Text("Остановить") }
+        if (state.transcript.status.contains("согласие")) {
+            Text("Текст реплик уйдёт в GigaChat только для определения ролей. Слова стенограммы не меняются.")
+            Button(onClick = session::grantRoleConsent) { Text("Согласен на определение ролей") }
+        }
+        if (state.live.recording && state.live.paused) {
+            Button(onClick = session::continueRecording) { Text("Продолжить запись") }
+            OutlinedButton(onClick = session::stop) { Text("Завершить") }
+        } else if (state.live.recording) {
+            Button(onClick = session::pause) { Text("Пауза") }
+            OutlinedButton(onClick = session::stop) { Text("Завершить") }
         } else {
             Button(onClick = {
                 if (permitted()) session.askConsent()
@@ -137,9 +152,17 @@ private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine):
 }
 
 private fun displayRole(role: String): String = when (role) {
-    "специалист" -> "Терапевт"
+    "специалист" -> "Специалист"
     "собеседник", "клиент" -> "Клиент"
     else -> "Не определено"
+}
+
+@androidx.compose.runtime.Composable
+private fun roleColor(role: String, partial: Boolean): androidx.compose.ui.graphics.Color = when {
+    partial -> MaterialTheme.colorScheme.onSurfaceVariant
+    role == "специалист" -> androidx.compose.ui.graphics.Color(0xFF1F4E79)
+    role == "клиент" || role == "собеседник" -> androidx.compose.ui.graphics.Color(0xFF2E7D4F)
+    else -> androidx.compose.ui.graphics.Color(0xFF6B6B6B)
 }
 
 private fun engineLine(engine: ru.therapycopilot.app.hearing.RecognitionEngine, tokens: Int): String = when (engine) {
