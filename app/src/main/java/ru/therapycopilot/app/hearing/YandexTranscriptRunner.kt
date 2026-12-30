@@ -82,6 +82,8 @@ class YandexTranscriptRunner(private val context: Context) {
                         call = null
                         DiarizationPass.request(context, thenRoles = true, finishing = false)
                     }
+                    val stored = TranscriptJournal.parse(files.transcriptText()).lines
+                    if (stored.isNotEmpty()) live.restore(stored, live.lastFinalEndSample())
                     publish("Запись приостановлена.", "пауза")
                     Thread.sleep(200)
                     continue
@@ -368,10 +370,24 @@ class YandexTranscriptRunner(private val context: Context) {
     private fun meetingProcessedSample(): Long = sessionOriginSample + partialMs * 16
 
     private fun persist(files: SessionFiles) {
+        val saved = TranscriptJournal.parse(files.transcriptText()).lines.associateBy { it.id }
         var text = TranscriptJournal.empty()
-        val lines = live.finals()
-        lines.forEachIndexed { index, line ->
-            text = TranscriptJournal.addLine(text, line)
+        for (line in live.finals()) {
+            val previous = saved[line.id]
+            val merged = if (previous == null) line else line.copy(
+                role = if (previous.manual || previous.roleSource == "gigachat") previous.role else line.role,
+                manual = previous.manual || line.manual,
+                roleSource = if (previous.manual || previous.roleSource == "gigachat") previous.roleSource else line.roleSource,
+                speakerId = when {
+                    previous.speakerManual -> previous.speakerId
+                    line.speakerId.isNotBlank() && line.speakerId != "UNKNOWN" -> line.speakerId
+                    else -> previous.speakerId.ifBlank { line.speakerId }
+                },
+                speakerManual = previous.speakerManual || line.speakerManual,
+                mixed = if (previous.speakerManual) false else line.mixed || previous.mixed,
+                voiceRole = line.voiceRole.ifBlank { previous.voiceRole },
+            )
+            text = TranscriptJournal.addLine(text, merged)
         }
         files.writeTranscript(text)
     }
