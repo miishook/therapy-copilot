@@ -3,8 +3,8 @@ package ru.therapycopilot.speech
 /** When a live session portion is long enough to save and transcribe. */
 object SessionPortion {
     const val MIN_SAMPLES = 2 * 16_000
-    const val MAX_SAMPLES = 8 * 16_000
-    const val SILENCE_SAMPLES = 16_000 * 6 / 10
+    const val MAX_SAMPLES = 6 * 16_000
+    const val SILENCE_SAMPLES = 16_000 * 4 / 10
     const val QUIET_RMS = 700.0
     private const val SEARCH = 3 * 16_000
     private const val KEEP_TAIL = 16_000

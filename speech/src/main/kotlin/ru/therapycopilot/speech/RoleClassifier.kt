@@ -29,6 +29,13 @@ object RoleClassifier {
         }
     }
 
+    /** Session transcript uses only two roles. The nearer side of the gap wins. */
+    fun twoRoles(similarity: Float?, thresholds: RoleThresholds = RoleThresholds()): HeardRole {
+        if (similarity == null) return HeardRole.INTERLOCUTOR
+        val edge = (thresholds.specialistMin + thresholds.interlocutorMax) / 2f
+        return if (similarity >= edge) HeardRole.SPECIALIST else HeardRole.INTERLOCUTOR
+    }
+
     fun cosine(left: FloatArray, right: FloatArray): Float {
         if (left.isEmpty() || left.size != right.size) return 0f
         var dot = 0.0
