@@ -332,7 +332,7 @@ private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, me
             val engine = RecognitionSettings(context).engine()
             if (draft) {
                 Text(engineCaption(engine), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
-                if (engine == RecognitionEngine.YANDEX || engine == RecognitionEngine.GIGACHAT) {
+                if (engine == RecognitionEngine.GIGACHAT) {
                     Text("Звук этой встречи будет отправлен во внешний сервис.", color = MaterialTheme.colorScheme.error)
                 }
             } else {
@@ -348,7 +348,7 @@ private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, me
             if (state.consent) {
                 Text("Запись сохранится на телефоне в зашифрованном виде. Только вымышленный разговор.")
                 Text(engineCaption(engine))
-                if (engine == RecognitionEngine.YANDEX || engine == RecognitionEngine.GIGACHAT) {
+                if (engine == RecognitionEngine.GIGACHAT) {
                     Text("Звук будет отправлен во внешний сервис.", color = MaterialTheme.colorScheme.error)
                 }
                 Button(onClick = { session.start(hearing, resume = !draft && state.openSession && meetingId == state.meetingId) }) { Text("Согласен, начать") }
@@ -545,7 +545,6 @@ private fun timer(seconds: Int): String = "%02d:%02d".format(seconds / 60, secon
 
 private fun engineCaption(engine: RecognitionEngine): String = when (engine) {
     RecognitionEngine.GIGAAM -> "GigaAM · Локальное распознавание"
-    RecognitionEngine.YANDEX -> "Yandex SpeechKit · облако"
     RecognitionEngine.GIGACHAT -> "GigaChat · облако"
     RecognitionEngine.LOCAL -> "Телефон · локальное распознавание"
 }

@@ -255,7 +255,6 @@ fun SessionScreen(session: SessionViewModel, hearing: HearingViewModel, onBack: 
 }
 
 private fun consentFor(engine: ru.therapycopilot.app.hearing.RecognitionEngine): String = when (engine) {
-    ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Звук для расшифровки отправляется в Yandex SpeechKit. Текст подсказки позже уйдёт в GigaChat только по кнопке."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Звук для расшифровки отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Звук расшифровывается на телефоне."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGAAM -> "Звук расшифровывается на телефоне через GigaAM и никуда не отправляется."
@@ -387,7 +386,6 @@ private fun speakerColor(speakerId: String, role: String, partial: Boolean): and
 }
 
 private fun engineLine(engine: ru.therapycopilot.app.hearing.RecognitionEngine, tokens: Int): String = when (engine) {
-    ru.therapycopilot.app.hearing.RecognitionEngine.YANDEX -> "Расшифровка идёт через Yandex SpeechKit."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGACHAT -> "Токены за расшифровку: $tokens. Звук отправляется в GigaChat."
     ru.therapycopilot.app.hearing.RecognitionEngine.LOCAL -> "Расшифровка идёт на телефоне."
     ru.therapycopilot.app.hearing.RecognitionEngine.GIGAAM -> "Расшифровка идёт на телефоне через GigaAM."

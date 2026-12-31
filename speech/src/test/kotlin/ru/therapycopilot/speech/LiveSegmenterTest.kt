@@ -32,9 +32,38 @@ class LiveSegmenterTest {
     }
 
     @Test
+    fun shortWordPausesStayInsideOnePhrase() {
+        val segmenter = LiveSegmenter()
+        val word = FloatArray(16_000) { 0.05f }
+        val gap = FloatArray(16_000 * 250 / 1000) { 0.001f }
+        val cuts = ArrayList<LiveCut>()
+        repeat(4) {
+            cuts += segmenter.accept(word)
+            cuts += segmenter.accept(gap)
+        }
+        assertTrue(cuts.none { it.final })
+        assertTrue(segmenter.bufferedSamples() > 4 * 16_000)
+        val pause = FloatArray(16_000 * 650 / 1000) { 0f }
+        val finals = segmenter.accept(pause).filter { it.final }
+        assertEquals(1, finals.size)
+        assertEquals(0L, finals.single().startSample)
+    }
+
+    @Test
+    fun laterPhraseKeepsItsOwnTimestamp() {
+        val segmenter = LiveSegmenter()
+        segmenter.accept(FloatArray(2 * 16_000) { 0.05f })
+        val first = segmenter.accept(FloatArray(16_000) { 0f }).single { it.final }
+        segmenter.accept(FloatArray(2 * 16_000) { 0.05f })
+        val second = segmenter.accept(FloatArray(16_000) { 0f }).single { it.final }
+        assertEquals(0L, first.startSample)
+        assertTrue(second.startSample >= first.samples.size)
+    }
+
+    @Test
     fun quietSpeechProducesAPartialAndSilenceDoesNot() {
         val quiet = LiveSegmenter()
-        val speech = FloatArray(3 * 16_000) { 0.008f }
+        val speech = FloatArray(3 * 16_000) { 0.010f }
         val cuts = quiet.accept(speech)
         assertTrue(cuts.any { !it.final })
         assertTrue(quiet.speechBlocks > 0)

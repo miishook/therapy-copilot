@@ -15,7 +15,7 @@ data class LiveCut(
  */
 class LiveSegmenter(
     private val partialEvery: Int = 16_000 * 5 / 2,
-    private val pauseSamples: Int = 16_000 * 55 / 100,
+    private val pauseSamples: Int = 16_000 * 60 / 100,
     private val maxSamples: Int = 20 * 16_000,
     private val minSpeech: Int = 16_000 * 35 / 100,
 ) {
@@ -26,7 +26,6 @@ class LiveSegmenter(
     private var silence = 0
     private var sincePartial = 0
     private var heard = false
-    private var noise = 0.002
     var blocks: Int = 0
         private set
     var speechBlocks: Int = 0
@@ -45,7 +44,6 @@ class LiveSegmenter(
         silence = 0
         sincePartial = 0
         heard = false
-        noise = 0.002
         blocks = 0
         speechBlocks = 0
         lastRms = 0.0
@@ -98,16 +96,14 @@ class LiveSegmenter(
         blocks += 1
         lastRms = rms
         if (rms > maxRms) maxRms = rms
-        val threshold = (noise * 2.8).coerceIn(MIN_SPEECH_RMS, SPEECH_RMS)
-        if (rms >= threshold) {
+        if (rms >= SPEECH_RMS) {
             heard = true
             speech += count
             speechSamples += count
             speechBlocks += 1
             silence = 0
-        } else {
-            noise = noise * 0.95 + rms * 0.05
-            if (heard) silence += count
+        } else if (heard) {
+            silence += count
         }
     }
 
@@ -151,7 +147,6 @@ class LiveSegmenter(
     }
 
     companion object {
-        const val SPEECH_RMS = 0.018
-        const val MIN_SPEECH_RMS = 0.006
+        const val SPEECH_RMS = 0.009
     }
 }

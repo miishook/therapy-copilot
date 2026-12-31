@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 class TranscriptService : Service() {
     @Volatile private var running = false
     @Volatile private var epoch = 0
+    @Volatile private var startedGeneration = -1
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -27,6 +28,11 @@ class TranscriptService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
+        val gigaam = RecognitionSettings(this).engine() == RecognitionEngine.GIGAAM
+        if (gigaam && running && worker?.isAlive == true && startedGeneration == GigaamLiveBus.generation) {
+            return START_NOT_STICKY
+        }
+        startedGeneration = GigaamLiveBus.generation
         epoch += 1
         val mine = epoch
         running = true
@@ -56,10 +62,6 @@ class TranscriptService : Service() {
     }
 
     private fun loop(stillRunning: () -> Boolean = { running }) {
-        if (RecognitionSettings(this).engine() == RecognitionEngine.YANDEX) {
-            YandexTranscriptRunner(this).run(stillRunning)
-            return
-        }
         if (RecognitionSettings(this).engine() == RecognitionEngine.GIGAAM) {
             GigaamLiveRunner(this).run(stillRunning)
             return

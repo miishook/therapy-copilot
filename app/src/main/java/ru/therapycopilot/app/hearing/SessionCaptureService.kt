@@ -58,7 +58,7 @@ class SessionCaptureService : Service() {
         if (intent?.action == ACTION_CONTINUE) {
             userPaused = false
             val engine = RecognitionSettings(this).engine()
-            StreamAudioBus.active = engine == RecognitionEngine.YANDEX
+            StreamAudioBus.active = false
             GigaamLiveBus.active = engine == RecognitionEngine.GIGAAM
             publish(SessionFiles(this), "Идёт запись сессии. Можно погасить экран.")
             return START_NOT_STICKY
@@ -92,7 +92,7 @@ class SessionCaptureService : Service() {
         pausedReason = null
         val engine = RecognitionSettings(this).engine()
         StreamAudioBus.reset()
-        StreamAudioBus.active = engine == RecognitionEngine.YANDEX
+        StreamAudioBus.active = false
         GigaamLiveBus.reset(bound.snapshot()?.samples ?: 0L)
         GigaamLiveBus.active = engine == RecognitionEngine.GIGAAM
         captureGeneration = GigaamLiveBus.generation
@@ -263,7 +263,9 @@ class SessionCaptureService : Service() {
         pcm.fill(0)
         files.appendChunk(saved)
         saved.fill(0)
-        ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
+        if (RecognitionSettings(this).engine() != RecognitionEngine.GIGAAM) {
+            ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
+        }
         return cut.toLong()
     }
 

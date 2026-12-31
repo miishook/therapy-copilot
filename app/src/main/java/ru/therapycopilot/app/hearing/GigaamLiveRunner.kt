@@ -3,6 +3,7 @@ package ru.therapycopilot.app.hearing
 import android.content.Context
 import android.os.Debug
 import android.os.PowerManager
+import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import ru.therapycopilot.speech.LiveCut
 import ru.therapycopilot.speech.LiveSegmenter
@@ -36,9 +37,10 @@ class GigaamLiveRunner(private val context: Context) {
         finalIndex = stored.mapNotNull { line ->
             line.id.removePrefix("gigaam-").substringBefore("-").toLongOrNull()
         }.maxOrNull() ?: stored.size.toLong()
-        val origin = GigaamLiveBus.originSamples
+        val origin = (GigaamLiveBus.capturedSamples - GigaamLiveBus.queue.queuedSamples()).coerceAtLeast(GigaamLiveBus.originSamples)
         segmenter.startAt(origin)
         processed = origin
+        Log.i(TAG, "start meeting=${files.id()} origin=$origin")
         publish("Подготавливаю распознавание…", "загрузка")
         if (!GigaamFiles(context).ready()) {
             publish("Модель GigaAM не скачана.", "нет модели")
@@ -49,6 +51,7 @@ class GigaamLiveRunner(private val context: Context) {
             val started = System.nanoTime()
             recognizer = GigaamFiles(context).recognizer()
             loadMs = ((System.nanoTime() - started) / 1_000_000L).toInt()
+            Log.i(TAG, "model loaded ms=$loadMs")
             publish("Слушаю…", "локально")
             var idleFinalized = false
             while (alive(stillRunning)) {
@@ -61,8 +64,9 @@ class GigaamLiveRunner(private val context: Context) {
                         segmenter.finish()?.let { finalizeCut(files, it.samples, it.startSample) }
                         idleFinalized = true
                         persist(files)
+                        if (ended) Log.i(TAG, "finalizing tail")
                         publish(
-                            if (ended) "Сохраняю последние слова…" else "Запись приостановлена.",
+                            if (ended) "Обрабатываю текст…" else "Запись приостановлена.",
                             if (ended) "завершение" else "пауза",
                         )
                     }
@@ -80,11 +84,13 @@ class GigaamLiveRunner(private val context: Context) {
                 drain(files)
                 segmenter.finish()?.let { finalizeCut(files, it.samples, it.startSample) }
                 persist(files)
+                Log.i(TAG, "final saved lines=${live.finals().size}")
                 publish("Расшифровка сохранена.", "локально")
             }
         } catch (_: Exception) {
             errors += 1
-            publish("Распознавание GigaAM не запустилось.", "ошибка")
+            Log.i(TAG, "finalization failed")
+            publish("Финальная обработка недоступна, сохранена сырая стенограмма.", "ошибка")
         } finally {
             recognizer?.release()
             recognizer = null
@@ -158,6 +164,7 @@ class GigaamLiveRunner(private val context: Context) {
             decodeMs += spent
             decodedSamples += samples.size
             if (samples.size < 16_000 * 6) partialMs = spent.toInt() else finalMs = spent.toInt()
+            Log.i(TAG, "decoded samples=${samples.size} ms=$spent")
             text
         } catch (_: Exception) {
             errors += 1
@@ -249,5 +256,9 @@ class GigaamLiveRunner(private val context: Context) {
     private fun thermal(): String {
         val power = context.getSystemService(PowerManager::class.java)
         return if (android.os.Build.VERSION.SDK_INT >= 29) power.currentThermalStatus.toString() else "нет данных"
+    }
+
+    private companion object {
+        const val TAG = "GigaamLive"
     }
 }

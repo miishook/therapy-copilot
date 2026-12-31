@@ -30,6 +30,24 @@ class MeetingVaultTest {
     }
 
     @Test
+    fun rawFragmentsSurviveRestart() {
+        val root = temp()
+        val vault = MeetingVault(root, crypto)
+        val id = vault.startNew(null)
+        vault.saveTranscript(
+            id,
+            listOf(
+                TranscriptLine("live", 0, "неясно", "первая фраза", id = "gigaam-1", endSamples = 16_000),
+                TranscriptLine("live", 16_000, "неясно", "вторая фраза", id = "gigaam-2", endSamples = 32_000),
+            ),
+        )
+        val reopened = MeetingVault(root, crypto)
+        val lines = TranscriptJournal.parse(reopened.readTranscript(id)).lines
+        assertEquals(listOf("первая фраза", "вторая фраза"), lines.map { it.text })
+        assertEquals(16_000L, lines[1].atSamples)
+    }
+
+    @Test
     fun twoWritersKeepBothMeetingsAndLateRoleEditStaysOnFirst() {
         val root = temp()
         val firstVault = MeetingVault(root, crypto)
