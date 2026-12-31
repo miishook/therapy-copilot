@@ -14,6 +14,7 @@ data class SessionLiveState(
     val gaps: Int = 0,
     val restored: Boolean = false,
     val capturedSamples: Long = 0,
+    val level: Float = 0f,
 )
 
 object SessionRuntime {

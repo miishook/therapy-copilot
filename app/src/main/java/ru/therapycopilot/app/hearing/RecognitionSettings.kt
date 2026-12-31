@@ -4,10 +4,11 @@ import android.content.Context
 import ru.therapycopilot.app.KeystoreSecretStore
 
 enum class RecognitionEngine(val id: String, val title: String) {
-    YANDEX("yandex", "Yandex SpeechKit"),
+    GIGAAM("gigaam", "GigaAM — локальное распознавание"),
     GIGACHAT("gigachat", "GigaChat"),
     LOCAL("local", "Телефон"),
 }
+
 
 class RecognitionSettings(context: Context) {
     private val prefs = context.getSharedPreferences("recognition", Context.MODE_PRIVATE)
@@ -15,7 +16,10 @@ class RecognitionSettings(context: Context) {
 
     fun engine(): RecognitionEngine {
         val saved = prefs.getString("engine", null)
-        return RecognitionEngine.entries.firstOrNull { it.id == saved } ?: RecognitionEngine.YANDEX
+        val chosen = ru.therapycopilot.speech.EngineChoice.resolveId(saved)
+        val engine = RecognitionEngine.entries.firstOrNull { it.id == chosen } ?: RecognitionEngine.GIGAAM
+        if (saved == "yandex") setEngine(engine)
+        return engine
     }
 
     fun setEngine(engine: RecognitionEngine) {

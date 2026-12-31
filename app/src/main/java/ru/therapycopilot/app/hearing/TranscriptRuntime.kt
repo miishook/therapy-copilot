@@ -58,6 +58,13 @@ data class TranscriptLiveState(
     val decodedEvents: Int = 0,
     val processedLines: Int = 0,
     val eventTrace: String = "",
+    val modelLoadMs: Int = 0,
+    val partialMs: Int = 0,
+    val finalMs: Int = 0,
+    val words: Int = 0,
+    val memoryMb: Int = 0,
+    val thermal: String = "",
+    val skippedSamples: Int = 0,
 )
 
 object TranscriptRuntime {

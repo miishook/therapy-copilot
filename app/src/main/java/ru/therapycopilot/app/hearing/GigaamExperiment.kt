@@ -91,10 +91,12 @@ class GigaamViewModel(application: Application) : AndroidViewModel(application) 
                 var chunks = 0
                 var words = 0
                 var audioSamples = 0L
+                var expectedSamples = 1L
                 val text = StringBuilder()
                 getApplication<Application>().contentResolver.openInputStream(uri).use { input ->
                     requireNotNull(input)
                     val reader = WavPcmReader(input)
+                    expectedSamples = (reader.durationSeconds() * 16_000).toLong().coerceAtLeast(1)
                     val chunker = SpeechChunker()
                     fun emit(chunk: ru.therapycopilot.speech.SpeechChunk) {
                         if (cancel) return
@@ -113,11 +115,14 @@ class GigaamViewModel(application: Application) : AndroidViewModel(application) 
                             if (text.isNotEmpty()) text.append('\n')
                             text.append("%.1f–%.1f с: %s".format(start, end, spoken))
                         }
-                        _state.value = _state.value.copy(text = text.toString(), progress = chunks)
+                        val percent = ((audioSamples * 100) / expectedSamples).toInt().coerceIn(0, 100)
+                        _state.value = _state.value.copy(text = text.toString(), progress = percent)
                     }
                     while (!cancel) {
                         val part = reader.read16k(16_000) ?: break
                         audioSamples += part.size
+                        val percent = ((audioSamples * 100) / expectedSamples).toInt().coerceIn(0, 99)
+                        _state.value = _state.value.copy(progress = percent)
                         chunker.accept(part).forEach(::emit)
                     }
                     if (!cancel) chunker.finish()?.let(::emit)
@@ -135,6 +140,7 @@ class GigaamViewModel(application: Application) : AndroidViewModel(application) 
                     text = text.toString(),
                     diagnostics = report.toString(),
                     status = if (cancel) "Обработка отменена." else "Распознавание завершено.",
+                    progress = if (cancel) _state.value.progress else 100,
                     busy = false,
                 )
             } catch (_: Exception) {

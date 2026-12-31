@@ -26,7 +26,7 @@ fun GigaamScreen(model: GigaamViewModel, onBack: () -> Unit) {
     Text("GigaAM — локальное распознавание")
     Text("Эксперимент. Звук никуда не отправляется. Модель скачивается отдельно и в APK не входит.")
     Text(state.status)
-    Text("Загрузка: ${state.progress}%")
+    Text(if (state.status.startsWith("Распознаю") || state.status.startsWith("Распознавание") || state.status.startsWith("Обработка")) "Обработано: ${state.progress}%" else "Загрузка: ${state.progress}%")
     Button(onClick = model::download, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("Скачать модель") }
     OutlinedButton(onClick = model::deleteModel, enabled = !state.busy && state.ready, modifier = Modifier.fillMaxWidth()) { Text("Удалить модель") }
     Button(

@@ -5,10 +5,12 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.therapycopilot.speech.TranscriptJournal
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SessionUiState(
     val consent: Boolean = false,
@@ -30,7 +32,21 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         refresh()
         viewModelScope.launch {
             SessionRuntime.state.collect { live ->
-                _state.value = _state.value.copy(live = live, openSession = files.snapshot()?.open == true)
+                val old = _state.value
+                val transition = old.live.recording != live.recording
+                if (!transition) {
+                    _state.value = old.copy(live = live)
+                } else {
+                    val meetingId = withContext(Dispatchers.IO) { files.id() }
+                    val meetings = withContext(Dispatchers.IO) { files.list() }
+                    val open = withContext(Dispatchers.IO) { files.snapshot()?.open == true }
+                    _state.value = old.copy(
+                        live = live,
+                        meetingId = meetingId,
+                        meetings = meetings,
+                        openSession = open,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -44,7 +60,18 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refresh() {
+        val recording = SessionRuntime.state.value.recording
+        val transcriptRunning = TranscriptRuntime.state.value.running
         val snap = files.snapshot()
+        CloudSpeechRuntime.get(getApplication())
+        _state.value = _state.value.copy(
+            openSession = snap?.open == true,
+            live = if (recording) SessionRuntime.state.value else _state.value.live,
+            speechTokens = CloudSpeechRuntime.state.value.speechTokens,
+            meetings = files.list(),
+            meetingId = files.id(),
+        )
+        if (recording || transcriptRunning) return
         SessionRuntime.update {
             it.copy(
                 seconds = ((snap?.samples ?: 0L) / 16_000L).toInt(),
@@ -54,17 +81,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                 status = if (snap?.open == true && !it.recording) "Есть незавершённая запись. Её можно продолжить." else it.status,
             )
         }
-        CloudSpeechRuntime.get(getApplication())
-        _state.value = _state.value.copy(
-            openSession = snap?.open == true,
-            live = SessionRuntime.state.value,
-            speechTokens = CloudSpeechRuntime.state.value.speechTokens,
-            meetings = files.list(),
-            meetingId = files.id(),
-        )
-        if (snap != null && snap.chunks.isNotEmpty()) {
-            ContextCompat.startForegroundService(getApplication(), Intent(getApplication(), TranscriptService::class.java))
-        }
+        _state.value = _state.value.copy(live = SessionRuntime.state.value)
         val transcript = runCatching { TranscriptJournal.parse(files.transcriptText()) }.getOrNull()
         if (transcript != null && snap != null) {
             TranscriptRuntime.update {
@@ -76,8 +93,8 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
                     audioSeconds = (snap.samples / 16_000L).toInt(),
                     lastLineMs = transcript.lines.maxOfOrNull { (it.endSamples * 1000L / 16_000L).toInt() } ?: -1,
                     normalizedRestored = transcript.lines.count { it.rawText.isNotBlank() && it.text != it.rawText },
-                    connection = if (SessionRuntime.state.value.recording) it.connection else "нет данных",
-                    liveSession = SessionRuntime.state.value.recording,
+                    connection = "нет данных",
+                    liveSession = false,
                 )
             }
         }
@@ -92,6 +109,7 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun start(hearing: HearingViewModel, resume: Boolean) {
+        if (SessionRuntime.state.value.recording) return
         if (HearingRuntime.snapshot().recording) {
             _state.value = _state.value.copy(message = "Сначала остановите запись слуха.")
             return
@@ -105,6 +123,10 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
         if (selected == null) {
             _state.value = _state.value.copy(message = "Микрофон не найден.")
             return
+        }
+        if (!resume) {
+            TranscriptRuntime.update { TranscriptLiveState() }
+            SessionRuntime.update { SessionLiveState() }
         }
         val context = getApplication<Application>()
         val intent = Intent(context, SessionCaptureService::class.java)
@@ -220,19 +242,36 @@ class SessionViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openMeeting(id: String) {
-        if (SessionRuntime.state.value.recording) return
+        if (
+            SessionRuntime.state.value.recording ||
+            TranscriptRuntime.state.value.running ||
+            id.isBlank()
+        ) return
         files.open(id)
         TranscriptRuntime.update { TranscriptLiveState() }
         refresh()
     }
 
+    fun renameMeeting(id: String, title: String) {
+        if (title.isBlank()) return
+        files.rename(id, title)
+        refresh()
+    }
+
+    fun deleteMeeting(id: String) {
+        if (SessionRuntime.state.value.recording) return
+        if (files.id() == id) {
+            getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
+            MeetingSpeakers.reset()
+            SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
+            TranscriptRuntime.update { TranscriptLiveState() }
+        }
+        files.delete(id)
+        refresh()
+    }
+
     fun delete() {
         if (SessionRuntime.state.value.recording) return
-        getApplication<Application>().stopService(Intent(getApplication(), TranscriptService::class.java))
-        files.delete()
-        MeetingSpeakers.reset()
-        SessionRuntime.update { SessionLiveState(status = "Запись удалена.") }
-        TranscriptRuntime.update { TranscriptLiveState() }
-        refresh()
+        deleteMeeting(files.id())
     }
 }

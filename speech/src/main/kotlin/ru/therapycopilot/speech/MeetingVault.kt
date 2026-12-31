@@ -12,6 +12,8 @@ data class MeetingInfo(
     val open: Boolean,
     val samples: Long,
     val lines: Int,
+    val title: String = "",
+    val createdAt: Long = 0L,
 )
 
 /**
@@ -30,11 +32,25 @@ class MeetingVault(
     fun folder(id: String): File = File(meetings, id)
 
     fun startNew(battery: Int?): String {
-        val id = "m-" + System.currentTimeMillis().toString(16) + "-" + (meetings.list()?.size ?: 0)
+        val number = (meetings.listFiles()?.count { it.isDirectory } ?: 0) + 1
+        val id = "m-" + System.currentTimeMillis().toString(16) + "-" + (number - 1)
         val dir = folder(id).also { it.mkdirs() }
         writeAtomic(File(dir, "journal.bin"), crypto.seal(SessionJournal.empty(battery).toByteArray()))
+        rename(id, "Встреча $number")
         setActive(id)
         return id
+    }
+
+    fun rename(id: String, title: String) {
+        val clean = title.replace('\n', ' ').replace('\r', ' ').trim().take(80)
+        require(folder(id).isDirectory && clean.isNotEmpty()) { "meeting" }
+        writeAtomic(File(folder(id), "title.bin"), crypto.seal(clean.toByteArray()))
+    }
+
+    fun title(id: String): String {
+        val file = File(folder(id), "title.bin")
+        if (!file.isFile) return ""
+        return runCatching { crypto.open(file.readBytes()).toString(Charsets.UTF_8) }.getOrDefault("")
     }
 
     fun setActive(id: String) {
@@ -50,8 +66,9 @@ class MeetingVault(
             val file = File(dir, "transcript.bin")
             if (!file.isFile) 0 else TranscriptJournal.parse(crypto.open(file.readBytes()).toString(Charsets.UTF_8)).lines.count { it.text.isNotBlank() }
         }.getOrDefault(0)
-        MeetingInfo(dir.name, snap.open, snap.samples, lines)
-    }?.sortedBy { it.id }.orEmpty()
+        val created = dir.name.substringAfter("m-").substringBefore("-").toLongOrNull(16) ?: dir.lastModified()
+        MeetingInfo(dir.name, snap.open, snap.samples, lines, title(dir.name), created)
+    }?.sortedByDescending { it.createdAt }.orEmpty()
 
     fun readJournal(id: String): String? {
         val file = File(folder(id), "journal.bin")

@@ -80,6 +80,10 @@ class SessionFiles(context: Context, private val pinnedId: String? = null) {
         if (meetingId.isNotBlank()) vault.delete(meetingId)
     }
 
+    fun delete(id: String) = vault.delete(id)
+
+    fun rename(id: String, title: String) = vault.rename(id, title)
+
     private fun journalText(): String = vault.readJournal(meetingId) ?: SessionJournal.empty(null)
 }
 

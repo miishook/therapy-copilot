@@ -1,7 +1,12 @@
 package ru.therapycopilot.speech
 
 import java.io.InputStream
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 data class WavFormat(
@@ -15,12 +20,11 @@ data class WavFormat(
 class WavPcmReader(private val input: InputStream) {
     val format: WavFormat
     private var dataLeft: Long
-    private var sourceFrames = 0L
     private var emitted = 0L
-    private var previous = 0f
-    private var havePrevious = false
-    private var pending = FloatArray(0)
-    private var pendingAt = 0
+    private val ring = FloatArray(512)
+    private var ringStart = 0L
+    private var written = 0L
+    private var ended = false
 
     init {
         format = readHeader(input)
@@ -28,12 +32,18 @@ class WavPcmReader(private val input: InputStream) {
     }
 
     fun read16k(maxSamples: Int): FloatArray? {
-        val out = ArrayList<Float>(maxSamples)
-        while (out.size < maxSamples) {
+        val out = FloatArray(maxSamples)
+        var count = 0
+        while (count < maxSamples) {
             val sample = next16k() ?: break
-            out += sample
+            out[count] = sample
+            count += 1
         }
-        return if (out.isEmpty()) null else out.toFloatArray()
+        return when (count) {
+            0 -> null
+            maxSamples -> out
+            else -> out.copyOf(count)
+        }
     }
 
     fun durationSeconds(): Double = if (format.sampleRate == 0) 0.0 else (format.dataBytes / (format.channels * (format.bits / 8)).coerceAtLeast(1)).toDouble() / format.sampleRate
@@ -42,35 +52,59 @@ class WavPcmReader(private val input: InputStream) {
         if (format.sampleRate == 16_000) return nextSource()
         val step = format.sampleRate.toDouble() / 16_000.0
         val position = emitted * step
-        val index = position.toInt()
-        while (sourceFrames <= index + 1) {
-            val sample = nextSource() ?: return null
-            if (!havePrevious) {
-                previous = sample
-                havePrevious = true
-            } else {
-                pendingAppend(sample)
-            }
+        val need = floor(position).toLong() + RADIUS
+        while (!ended && written <= need) {
+            val sample = nextSource()
+            if (sample == null) ended = true else push(sample)
         }
-        val frac = (position - index).toFloat()
-        val left = sampleAt(index)
-        val right = sampleAt(index + 1)
+        if (written == 0L) return null
+        if (position >= written) return null
+        val sample = interpolate(position)
         emitted += 1
-        return left * (1 - frac) + right * frac
+        dropBefore(floor(position).toLong() - RADIUS)
+        return sample
     }
 
-    private fun sampleAt(index: Int): Float {
-        if (index <= 0) return previous
-        val at = pendingAt + index - 1
-        return if (at < pending.size) pending[at] else pending.lastOrNull() ?: previous
-    }
-
-    private fun pendingAppend(sample: Float) {
-        if (pendingAt > 0 && pendingAt > 4_096) {
-            pending = pending.copyOfRange(pendingAt, pending.size)
-            pendingAt = 0
+    private fun interpolate(position: Double): Float {
+        val cutoff = if (format.sampleRate > 16_000) {
+            0.45 * 16_000.0 / format.sampleRate
+        } else {
+            0.45
         }
-        pending += sample
+        var sum = 0.0
+        var weightSum = 0.0
+        val center = floor(position).toInt()
+        for (index in (center - RADIUS + 1)..(center + RADIUS)) {
+            val distance = position - index
+            if (abs(distance) >= RADIUS) continue
+            val window = 0.5 * (1.0 + cos(PI * distance / RADIUS))
+            val weight = window * sinc(2.0 * cutoff * distance)
+            sum += sourceAt(index.toLong()) * weight
+            weightSum += weight
+        }
+        return if (weightSum == 0.0) sourceAt(center.toLong()) else (sum / weightSum).toFloat()
+    }
+
+    private fun push(sample: Float) {
+        if (written - ringStart >= ring.size) dropBefore(written - ring.size + 1)
+        ring[(written % ring.size).toInt()] = sample
+        written += 1
+    }
+
+    private fun sourceAt(index: Long): Float {
+        if (written == 0L) return 0f
+        val clamped = index.coerceIn(0L, written - 1).coerceAtLeast(ringStart)
+        return ring[(clamped % ring.size).toInt()]
+    }
+
+    private fun dropBefore(index: Long) {
+        if (index > ringStart) ringStart = min(index, written)
+    }
+
+    private fun sinc(value: Double): Double {
+        if (abs(value) < 1e-8) return 1.0
+        val angle = PI * value
+        return sin(angle) / angle
     }
 
     private fun nextSource(): Float? {
@@ -84,7 +118,6 @@ class WavPcmReader(private val input: InputStream) {
             read += count
         }
         dataLeft -= frameBytes
-        sourceFrames += 1
         var sum = 0f
         for (channel in 0 until format.channels) sum += sample(frame, channel)
         return sum / format.channels
@@ -170,6 +203,8 @@ class WavPcmReader(private val input: InputStream) {
         private fun le32(bytes: ByteArray, at: Int) =
             (bytes[at].toInt() and 0xff) or ((bytes[at + 1].toInt() and 0xff) shl 8) or
                 ((bytes[at + 2].toInt() and 0xff) shl 16) or ((bytes[at + 3].toInt() and 0xff) shl 24)
+
+        private const val RADIUS = 24
     }
 }
 
@@ -180,21 +215,29 @@ class SpeechChunker(
     private val minSamples: Int = 9 * 16_000,
     private val maxSamples: Int = 20 * 16_000,
 ) {
-    private var buffer = FloatArray(0)
+    private var buffer = FloatArray(maxSamples + 16_000)
+    private var filled = 0
     private var origin = 0L
 
     fun accept(samples: FloatArray): List<SpeechChunk> {
-        buffer += samples
         val chunks = ArrayList<SpeechChunk>()
-        while (buffer.size >= maxSamples) chunks += cut()
+        var offset = 0
+        while (offset < samples.size) {
+            val room = buffer.size - filled
+            val take = min(room, samples.size - offset)
+            samples.copyInto(buffer, filled, offset, offset + take)
+            filled += take
+            offset += take
+            while (filled >= maxSamples) chunks += cut()
+        }
         return chunks
     }
 
     fun finish(): SpeechChunk? {
-        if (buffer.isEmpty()) return null
-        val chunk = SpeechChunk(origin, buffer)
-        origin += buffer.size
-        buffer = FloatArray(0)
+        if (filled == 0) return null
+        val chunk = SpeechChunk(origin, buffer.copyOf(filled))
+        origin += filled
+        filled = 0
         return chunk
     }
 
@@ -203,7 +246,7 @@ class SpeechChunker(
         var best = minSamples
         var bestScore = Float.MAX_VALUE
         var at = minSamples
-        while (at + window <= buffer.size && at <= maxSamples) {
+        while (at + window <= filled && at <= maxSamples) {
             var energy = 0.0
             for (i in at until at + window) energy += buffer[i] * buffer[i]
             val score = sqrt(energy / window).toFloat()
@@ -213,9 +256,11 @@ class SpeechChunker(
             }
             at += 800
         }
-        val cutAt = best.coerceIn(minSamples, buffer.size)
+        val cutAt = best.coerceIn(minSamples, filled)
         val chunk = SpeechChunk(origin, buffer.copyOfRange(0, cutAt))
-        buffer = buffer.copyOfRange(cutAt, buffer.size)
+        val remain = filled - cutAt
+        if (remain > 0) buffer.copyInto(buffer, 0, cutAt, filled)
+        filled = remain
         origin += cutAt
         return chunk
     }
