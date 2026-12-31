@@ -32,6 +32,37 @@ class LiveSegmenterTest {
     }
 
     @Test
+    fun quietSpeechProducesAPartialAndSilenceDoesNot() {
+        val quiet = LiveSegmenter()
+        val speech = FloatArray(3 * 16_000) { 0.008f }
+        val cuts = quiet.accept(speech)
+        assertTrue(cuts.any { !it.final })
+        assertTrue(quiet.speechBlocks > 0)
+        val silence = LiveSegmenter()
+        val hush = FloatArray(4 * 16_000) { 0.001f }
+        assertTrue(silence.accept(hush).isEmpty())
+        assertEquals(0, silence.speechBlocks)
+    }
+
+    @Test
+    fun thirtySecondsOfSpeechProducesAPartialBeforeTheEnd() {
+        val segmenter = LiveSegmenter()
+        var partials = 0
+        var finals = 0
+        var seen = 0
+        val block = FloatArray(512) { 0.2f }
+        repeat(30 * 16_000 / block.size) {
+            val cuts = segmenter.accept(block)
+            partials += cuts.count { !it.final }
+            finals += cuts.count { it.final }
+            seen += block.size
+            if (seen == 5 * 16_000) assertTrue(partials > 0)
+        }
+        assertTrue(partials > 0)
+        assertTrue(finals >= 1)
+    }
+
+    @Test
     fun queueKeepsAFixedLimitAndCountsSkippedAudio() {
         val queue = PcmBlockQueue(maxSamples = 8)
         assertTrue(queue.offer(ShortArray(4) { 1 }))

@@ -99,9 +99,19 @@ fun PocketApp(
     LaunchedEffect(Unit) { session.refresh() }
     LaunchedEffect(state.live.recording, state.meetingId) {
         if (state.live.recording) {
-            meetingId = state.meetingId
+            meetingId = ru.therapycopilot.speech.MeetingScreenPolicy.shownMeetingId(true, meetingId, state.meetingId)
             page = PocketPage.MEETING.name
         }
+    }
+    fun openNewMeeting() {
+        if (state.live.recording) {
+            meetingId = state.meetingId
+            page = PocketPage.MEETING.name
+            return
+        }
+        session.cancelConsent()
+        meetingId = ""
+        page = PocketPage.MEETING.name
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val wide = maxWidth >= 700.dp
@@ -115,7 +125,7 @@ fun PocketApp(
             current == PocketPage.MEETING -> MeetingPane(
                 session = session,
                 hearing = hearing,
-                meetingId = meetingId.ifBlank { state.meetingId },
+                meetingId = ru.therapycopilot.speech.MeetingScreenPolicy.shownMeetingId(state.live.recording, meetingId, state.meetingId),
                 textSp = textSp,
                 onBack = { page = PocketPage.MEETINGS.name },
             )
@@ -125,7 +135,7 @@ fun PocketApp(
                         meetingId = it
                         session.openMeeting(it)
                         page = PocketPage.MEETING.name
-                    }, onNew = { page = PocketPage.MEETING.name; meetingId = "" })
+                    }, onNew = { openNewMeeting() })
                 }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
                 Box(Modifier.weight(0.58f).fillMaxHeight()) {
@@ -147,10 +157,7 @@ fun PocketApp(
                 meetingId = it
                 if (!state.live.recording) session.openMeeting(it)
                 page = PocketPage.MEETING.name
-            }, onNew = {
-                meetingId = ""
-                page = PocketPage.MEETING.name
-            })
+            }, onNew = { openNewMeeting() })
         }
     }
 }
@@ -247,9 +254,17 @@ private fun MeetingRow(meeting: MeetingInfo, onOpen: () -> Unit, onRename: () ->
 private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, meetingId: String, textSp: Int, onBack: () -> Unit) {
     val state by session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val meeting = state.meetings.firstOrNull { it.id == meetingId || (meetingId.isBlank() && it.id == state.meetingId) }
     val recording = state.live.recording
-    val blocks = TranscriptView.blocks(state.transcript.lines)
+    val draft = ru.therapycopilot.speech.MeetingScreenPolicy.isDraft(meetingId, recording)
+    val meeting = state.meetings.firstOrNull { it.id == meetingId }
+    val visibleLines = ru.therapycopilot.speech.MeetingScreenPolicy.visibleLines(
+        draft,
+        recording,
+        meetingId,
+        state.meetingId,
+        state.transcript.lines,
+    )
+    val blocks = TranscriptView.blocks(visibleLines)
     val listState = rememberLazyListState()
     var follow by rememberSaveable { mutableStateOf(true) }
     var confirmFinish by remember { mutableStateOf(false) }
@@ -260,8 +275,12 @@ private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, me
         if (granted[Manifest.permission.RECORD_AUDIO] == true) session.askConsent()
     }
     BackHandler(onBack = onBack)
-    LaunchedEffect(meetingId) { if (meetingId.isNotBlank() && !recording) session.openMeeting(meetingId) }
-    LaunchedEffect(blocks.size, blocks.lastOrNull()?.text) {
+    LaunchedEffect(meetingId, state.transcript.running) {
+        if (ru.therapycopilot.speech.MeetingScreenPolicy.shouldOpen(meetingId, recording, state.transcript.running, state.meetingId)) {
+            session.openMeeting(meetingId)
+        }
+    }
+    LaunchedEffect(follow, blocks.size, blocks.lastOrNull()?.text) {
         if (follow && blocks.isNotEmpty()) listState.animateScrollToItem(blocks.lastIndex)
     }
     LaunchedEffect(listState.isScrollInProgress, listState.firstVisibleItemIndex) {
@@ -278,16 +297,16 @@ private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, me
                 } else if (recording) {
                     OutlinedButton(onClick = session::pause, modifier = Modifier.weight(1f)) { Text("Пауза") }
                 } else {
-                    val canStart = meetingId.isBlank() || (state.openSession && meetingId == state.meetingId)
-                    if (canStart) {
+                    val canContinue = !draft && state.openSession && meetingId == state.meetingId
+                    if (draft || canContinue) {
                         Button(onClick = {
                             val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                             val notify = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                             if (mic && notify) session.askConsent() else permission.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-                        }, modifier = Modifier.weight(1f)) { Text(if (state.openSession && meetingId == state.meetingId) "Продолжить" else "Начать") }
+                        }, modifier = Modifier.weight(1f)) { Text(if (canContinue) "Продолжить" else "Начать") }
                     }
                 }
-                if (recording || (state.openSession && (meetingId.isBlank() || meetingId == state.meetingId))) {
+                if (!draft && (recording || (state.openSession && meetingId == state.meetingId))) {
                     Button(onClick = { confirmFinish = true }, modifier = Modifier.weight(1f)) { Text("Завершить") }
                 }
             }
@@ -297,22 +316,42 @@ private fun MeetingPane(session: SessionViewModel, hearing: HearingViewModel, me
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("Назад") }
                 Column(Modifier.weight(1f)) {
-                    Text(meeting?.title?.ifBlank { "Встреча" } ?: "Новая встреча", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    Text(timer(state.live.seconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (draft) "Новая встреча" else meeting?.title?.ifBlank { "Встреча" } ?: "Встреча", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(timer(if (draft) 0 else state.live.seconds), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (recording && !state.live.paused) Text("Запись", color = Color(0xFFD95454), fontWeight = FontWeight.Medium)
-                Box {
-                    TextButton(onClick = { menu = true }) { Text("Ещё") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Скопировать стенограмму") }, onClick = { menu = false; confirmCopy = true })
+                if (!draft) {
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("Ещё") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Скопировать стенограмму") }, onClick = { menu = false; confirmCopy = true })
+                        }
                     }
                 }
             }
-            Text(liveStatus(state), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            val engine = RecognitionSettings(context).engine()
+            if (draft) {
+                Text(engineCaption(engine), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                if (engine == RecognitionEngine.YANDEX || engine == RecognitionEngine.GIGACHAT) {
+                    Text("Звук этой встречи будет отправлен во внешний сервис.", color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                Text(liveStatus(state, recording), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            }
             if (recording) LevelWave(state.live.level)
+            if (recording && visibleLines.none { it.text.isNotBlank() }) {
+                Text(
+                    "${state.transcript.engine.ifBlank { engineCaption(engine) }} · Черновики: ${state.transcript.partialCount} · Фразы: ${state.transcript.finalCount} · Ошибки: ${state.transcript.errors}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (state.consent) {
                 Text("Запись сохранится на телефоне в зашифрованном виде. Только вымышленный разговор.")
-                Button(onClick = { session.start(hearing, resume = meetingId.isNotBlank() && state.openSession && meetingId == state.meetingId) }) { Text("Согласен, начать") }
+                Text(engineCaption(engine))
+                if (engine == RecognitionEngine.YANDEX || engine == RecognitionEngine.GIGACHAT) {
+                    Text("Звук будет отправлен во внешний сервис.", color = MaterialTheme.colorScheme.error)
+                }
+                Button(onClick = { session.start(hearing, resume = !draft && state.openSession && meetingId == state.meetingId) }) { Text("Согласен, начать") }
                 TextButton(onClick = session::cancelConsent) { Text("Отмена") }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -397,7 +436,7 @@ private fun TranscriptBlockView(text: String, at: Long, role: String, speaker: S
                 paragraph,
                 fontSize = textSp.sp,
                 lineHeight = (textSp * 1.4f).sp,
-                color = if (partial) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                color = if (partial) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
@@ -504,12 +543,19 @@ private fun LabHome(onBack: () -> Unit, onStand: () -> Unit, onGigaam: () -> Uni
 
 private fun timer(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
 
-private fun liveStatus(state: ru.therapycopilot.app.hearing.SessionUiState): String {
+private fun engineCaption(engine: RecognitionEngine): String = when (engine) {
+    RecognitionEngine.GIGAAM -> "GigaAM · Локальное распознавание"
+    RecognitionEngine.YANDEX -> "Yandex SpeechKit · облако"
+    RecognitionEngine.GIGACHAT -> "GigaChat · облако"
+    RecognitionEngine.LOCAL -> "Телефон · локальное распознавание"
+}
+
+private fun liveStatus(state: ru.therapycopilot.app.hearing.SessionUiState, recording: Boolean): String {
     val status = state.transcript.status
     return when {
         status.isNotBlank() -> status
-        state.live.recording && state.live.paused -> "Запись приостановлена."
-        state.live.recording -> "Слушаю…"
+        recording && state.live.paused -> "Запись приостановлена."
+        recording -> "Слушаю…"
         state.transcript.lines.isNotEmpty() -> "Встреча сохранена."
         else -> "Стенограмма появится во время разговора."
     }

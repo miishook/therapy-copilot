@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Debug
 import android.os.PowerManager
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import ru.therapycopilot.speech.LiveCut
 import ru.therapycopilot.speech.LiveSegmenter
 import ru.therapycopilot.speech.TranscriptJournal
 
@@ -19,22 +20,29 @@ class GigaamLiveRunner(private val context: Context) {
     private var decodedSamples = 0L
     private var finals = 0
     private var partials = 0
+    private var blankPreviews = 0
+    private var skippedPreviews = 0
     private var words = 0
     private var errors = 0
     private var processed = 0L
     private var finalIndex = 0L
+    private var generation = 0
 
     fun run(stillRunning: () -> Boolean) {
         val files = SessionFiles(context, SessionFiles(context).id())
+        generation = GigaamLiveBus.generation
         val stored = TranscriptJournal.parse(files.transcriptText()).lines
         live.restore(stored, stored.maxOfOrNull { it.endSamples } ?: 0L)
+        finalIndex = stored.mapNotNull { line ->
+            line.id.removePrefix("gigaam-").substringBefore("-").toLongOrNull()
+        }.maxOrNull() ?: stored.size.toLong()
         val origin = GigaamLiveBus.originSamples
         segmenter.startAt(origin)
         processed = origin
         publish("Подготавливаю распознавание…", "загрузка")
         if (!GigaamFiles(context).ready()) {
-            publish("Модель GigaAM не скачана. Живое распознавание ждёт.", "нет модели")
-            while (stillRunning() && files.snapshot()?.open == true) Thread.sleep(500)
+            publish("Модель GigaAM не скачана.", "нет модели")
+            while (alive(stillRunning) && !GigaamLiveBus.ended) Thread.sleep(400)
             return
         }
         try {
@@ -43,76 +51,96 @@ class GigaamLiveRunner(private val context: Context) {
             loadMs = ((System.nanoTime() - started) / 1_000_000L).toInt()
             publish("Слушаю…", "локально")
             var idleFinalized = false
-            while (stillRunning()) {
-                val snap = files.snapshot() ?: break
-                val paused = snap.open && !GigaamLiveBus.active
-                drain()
-                if (paused || !snap.open) {
+            while (alive(stillRunning)) {
+                val snap = files.snapshot()
+                val ended = GigaamLiveBus.ended || snap?.open != true
+                val paused = !ended && !GigaamLiveBus.active
+                drain(files)
+                if (paused || ended) {
                     if (!idleFinalized && GigaamLiveBus.queue.queuedSamples() == 0) {
                         segmenter.finish()?.let { finalizeCut(files, it.samples, it.startSample) }
                         idleFinalized = true
-                        publish(if (snap.open) "Запись приостановлена." else "Сохраняю последние слова…", if (snap.open) "пауза" else "завершение")
+                        persist(files)
+                        publish(
+                            if (ended) "Сохраняю последние слова…" else "Запись приостановлена.",
+                            if (ended) "завершение" else "пауза",
+                        )
                     }
-                    if (!snap.open && GigaamLiveBus.queue.queuedSamples() == 0) break
+                    if (ended && GigaamLiveBus.queue.queuedSamples() == 0) break
                     Thread.sleep(40)
                     continue
                 }
                 idleFinalized = false
                 if (GigaamLiveBus.queue.queuedSamples() == 0) {
-                    val status = when {
-                        segmenter.bufferedSamples() == 0 -> "Слушаю…"
-                        lagSeconds() >= 2 -> "Обрабатываю запись…"
-                        else -> "Распознаю речь…"
-                    }
-                    publish(status, "локально")
+                    publish(liveStatus(), "локально")
                     Thread.sleep(30)
                 }
             }
-            drain()
-            segmenter.finish()?.let { finalizeCut(files, it.samples, it.startSample) }
-            persist(files)
-            publish("Расшифровка сохранена.", "локально")
+            if (GigaamLiveBus.generation == generation) {
+                drain(files)
+                segmenter.finish()?.let { finalizeCut(files, it.samples, it.startSample) }
+                persist(files)
+                publish("Расшифровка сохранена.", "локально")
+            }
         } catch (_: Exception) {
             errors += 1
-            publish("Распознавание GigaAM остановилось.", "ошибка")
+            publish("Распознавание GigaAM не запустилось.", "ошибка")
         } finally {
             recognizer?.release()
             recognizer = null
         }
     }
 
-    private fun drain() {
-        while (true) {
-            val block = GigaamLiveBus.queue.poll() ?: return
+    private fun alive(stillRunning: () -> Boolean): Boolean =
+        stillRunning() && GigaamLiveBus.generation == generation
+
+    private fun drain(files: SessionFiles) {
+        var held: LiveCut? = null
+        while (GigaamLiveBus.generation == generation) {
+            val block = GigaamLiveBus.queue.poll() ?: break
             val samples = FloatArray(block.size) { block[it] / 32768f }
             block.fill(0)
-            val lagging = lagSeconds() >= 2
             for (cut in segmenter.accept(samples)) {
-                if (cut.final) finalizeCut(SessionFiles(context, SessionFiles(context).id()), cut.samples, cut.startSample)
-                else if (!lagging) partial(cut.samples, cut.startSample)
+                if (cut.final) {
+                    held = null
+                    finalizeCut(files, cut.samples, cut.startSample)
+                } else if (!previewLagging() || live.visible().none { it.partial }) {
+                    held = null
+                    partial(cut.samples, cut.startSample)
+                } else {
+                    held = cut
+                    skippedPreviews += 1
+                }
             }
             samples.fill(0f)
             processed = segmenter.originSample() + segmenter.bufferedSamples()
         }
+        val preview = held ?: return
+        if (!previewLagging() || live.visible().none { it.partial }) partial(preview.samples, preview.startSample)
     }
+
+    private fun previewLagging(): Boolean = GigaamLiveBus.queue.queuedSamples() >= 32_000
 
     private fun partial(samples: FloatArray, start: Long) {
         val text = decode(samples) ?: return
         partials += 1
-        if (text.isNotBlank()) live.showPartial(start, text)
+        if (text.isNotBlank()) live.showPartial(start, text) else blankPreviews += 1
         publish("Распознаю речь…", "локально")
     }
 
     private fun finalizeCut(files: SessionFiles, samples: FloatArray, start: Long) {
         val decoded = decode(samples)
-        val text = decoded ?: live.visible().lastOrNull { it.partial }?.text.orEmpty()
+        val text = decoded?.takeIf { it.isNotBlank() }
+            ?: live.visible().lastOrNull { it.partial && it.atSamples == start }?.text.orEmpty()
         finals += 1
         words += text.split(Regex("\\s+")).count { it.isNotBlank() }
-        finalIndex += 1
         val end = start + samples.size
-        live.showFinal("gigaam", finalIndex, start, end, "неясно", text)
+        if (text.isNotBlank()) {
+            finalIndex += 1
+            live.showFinal("gigaam", finalIndex, start, end, "неясно", text)
+            persist(files)
+        }
         processed = end
-        persist(files)
         publish("Слушаю…", "локально")
     }
 
@@ -143,8 +171,19 @@ class GigaamLiveRunner(private val context: Context) {
     }
 
     private fun lagSeconds(): Int {
-        val captured = maxOf(GigaamLiveBus.capturedSamples, SessionRuntime.state.value.capturedSamples)
+        val captured = GigaamLiveBus.capturedSamples
         return (((captured - processed).coerceAtLeast(0)) / 16_000L).toInt()
+    }
+
+    private fun liveStatus(): String {
+        val captured = GigaamLiveBus.capturedSamples
+        return when {
+            recognizer == null -> "Модель GigaAM не запустилась."
+            GigaamLiveBus.blocks == 0L && SessionRuntime.state.value.seconds >= 2 -> "Звук с микрофона не поступает."
+            lagSeconds() >= 2 || GigaamLiveBus.queue.queuedSamples() >= 32_000 -> "Обрабатываю запись…"
+            segmenter.bufferedSamples() == 0 && captured >= 0L -> "Слушаю…"
+            else -> "Распознаю речь…"
+        }
     }
 
     private fun publish(status: String, connection: String) {
@@ -161,6 +200,17 @@ class GigaamLiveRunner(private val context: Context) {
             "RTF=$rtf",
             "фрагменты=$finals",
             "слова=$words",
+            "черновики=$partials",
+            "пустые=$blankPreviews",
+            "пропуск_черновиков=$skippedPreviews",
+            "rms=${"%.4f".format(segmenter.lastRms)}",
+            "rms_макс=${"%.4f".format(segmenter.maxRms)}",
+            "блоки=${segmenter.blocks}",
+            "речь_блоки=${segmenter.speechBlocks}",
+            "речь_с=${segmenter.speechSamples / 16_000.0}",
+            "микрофон_rms=${GigaamLiveBus.lastRms.toInt()}",
+            "микрофон_макс=${GigaamLiveBus.maxRms.toInt()}",
+            "микрофон_блоки=${GigaamLiveBus.blocks}",
             "память=${memoryMb()} МБ",
             "тепло=${thermal()}",
             "пропуски=${GigaamLiveBus.queue.skippedSamples}",
@@ -171,7 +221,7 @@ class GigaamLiveRunner(private val context: Context) {
                 running = true,
                 status = status,
                 lagSeconds = lagSeconds(),
-                lines = live.visible(),
+                lines = live.visible().toList(),
                 engine = "GigaAM",
                 connection = connection,
                 processedSeconds = (processed / 16_000L).toInt(),

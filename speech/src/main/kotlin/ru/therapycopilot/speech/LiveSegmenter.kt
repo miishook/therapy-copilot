@@ -26,6 +26,17 @@ class LiveSegmenter(
     private var silence = 0
     private var sincePartial = 0
     private var heard = false
+    private var noise = 0.002
+    var blocks: Int = 0
+        private set
+    var speechBlocks: Int = 0
+        private set
+    var lastRms: Double = 0.0
+        private set
+    var maxRms: Double = 0.0
+        private set
+    var speechSamples: Int = 0
+        private set
 
     fun startAt(sample: Long) {
         origin = sample
@@ -34,6 +45,12 @@ class LiveSegmenter(
         silence = 0
         sincePartial = 0
         heard = false
+        noise = 0.002
+        blocks = 0
+        speechBlocks = 0
+        lastRms = 0.0
+        maxRms = 0.0
+        speechSamples = 0
     }
 
     fun originSample(): Long = origin
@@ -78,12 +95,19 @@ class LiveSegmenter(
         var energy = 0.0
         for (i in from until from + count) energy += data[i] * data[i]
         val rms = sqrt(energy / count.coerceAtLeast(1))
-        if (rms >= SPEECH_RMS) {
+        blocks += 1
+        lastRms = rms
+        if (rms > maxRms) maxRms = rms
+        val threshold = (noise * 2.8).coerceIn(MIN_SPEECH_RMS, SPEECH_RMS)
+        if (rms >= threshold) {
             heard = true
             speech += count
+            speechSamples += count
+            speechBlocks += 1
             silence = 0
-        } else if (heard) {
-            silence += count
+        } else {
+            noise = noise * 0.95 + rms * 0.05
+            if (heard) silence += count
         }
     }
 
@@ -128,5 +152,6 @@ class LiveSegmenter(
 
     companion object {
         const val SPEECH_RMS = 0.018
+        const val MIN_SPEECH_RMS = 0.006
     }
 }

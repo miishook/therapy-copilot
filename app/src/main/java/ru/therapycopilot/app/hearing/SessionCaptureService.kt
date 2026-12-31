@@ -35,6 +35,7 @@ class SessionCaptureService : Service() {
     private var modeListener: AudioManager.OnModeChangedListener? = null
     @Volatile private var userStop = false
     @Volatile private var userPaused = false
+    private var captureGeneration = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -94,6 +95,7 @@ class SessionCaptureService : Service() {
         StreamAudioBus.active = engine == RecognitionEngine.YANDEX
         GigaamLiveBus.reset(bound.snapshot()?.samples ?: 0L)
         GigaamLiveBus.active = engine == RecognitionEngine.GIGAAM
+        captureGeneration = GigaamLiveBus.generation
         watchCalls()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "therapy:session")
@@ -108,13 +110,14 @@ class SessionCaptureService : Service() {
         val pending = ByteArrayOutputStream()
         var silentTail = 0
         var record: AudioRecord? = null
+        var stored = files.snapshot()?.samples ?: 0L
+        var lastPublishSecond = -1L
         try {
             while (running) {
-                val snap = files.snapshot() ?: break
-                if (snap.samples >= SessionJournal.MAX_SAMPLES) break
+                if (stored >= SessionJournal.MAX_SAMPLES) break
                 if (userPaused) {
                     if (pausedReason != "пауза") {
-                        flush(files, pending)
+                        stored += flush(files, pending)
                         pausedReason = "пауза"
                         record = close(record)
                         publish(files, "Запись приостановлена.")
@@ -125,7 +128,7 @@ class SessionCaptureService : Service() {
                 val reason = pauseReason(record)
                 if (reason != null) {
                     if (pausedReason == null) {
-                        flush(files, pending)
+                        stored += flush(files, pending)
                         files.addGap(reason)
                         pausedReason = reason
                         publish(files, "Пауза: $reason.")
@@ -153,7 +156,7 @@ class SessionCaptureService : Service() {
                     continue
                 }
                 if (read == 0) continue
-                val room = SessionJournal.room(snap.samples + pending.size() / 2)
+                val room = SessionJournal.room(stored + pending.size() / 2)
                 val take = minOf(read, room)
                 var energy = 0.0
                 for (i in 0 until take) {
@@ -176,16 +179,27 @@ class SessionCaptureService : Service() {
                 live.fill(0)
                 buffer.fill(0)
                 if (SessionPortion.shouldFlush(pending.size() / 2, silentTail)) {
-                    flushPortion(files, pending, keepTail = silentTail < SessionPortion.SILENCE_SAMPLES)
+                    stored += flushPortion(files, pending, keepTail = silentTail < SessionPortion.SILENCE_SAMPLES)
                     silentTail = 0
                 }
-                val captured = (files.snapshot()?.samples ?: 0L) + pending.size() / 2
-                SessionRuntime.update { it.copy(capturedSamples = captured) }
-                publish(files, SessionRuntime.state.value.status.ifBlank { "Идёт запись сессии." })
-                if (take < read || snap.samples + pending.size() / 2 >= SessionJournal.MAX_SAMPLES) break
+                val captured = stored + pending.size() / 2
+                val previous = SessionRuntime.state.value.capturedSamples
+                SessionRuntime.update {
+                    it.copy(
+                        capturedSamples = captured,
+                        seconds = (captured / 16_000L).toInt(),
+                        level = (rms / 8_000.0).toFloat().coerceIn(0f, 1f),
+                        recording = true,
+                    )
+                }
+                if (previous / 16_000L != captured / 16_000L && captured / 16_000L != lastPublishSecond) {
+                    lastPublishSecond = captured / 16_000L
+                    publish(files, SessionRuntime.state.value.status.ifBlank { "Идёт запись сессии." })
+                }
+                if (take < read || stored + pending.size() / 2 >= SessionJournal.MAX_SAMPLES) break
             }
-            flush(files, pending)
-            if ((files.snapshot()?.samples ?: 0L) >= SessionJournal.MAX_SAMPLES) userStop = true
+            stored += flush(files, pending)
+            if (stored >= SessionJournal.MAX_SAMPLES) userStop = true
             if (userStop) files.finish(battery())
             publish(files, if (userStop) "Запись сессии сохранена." else "Запись прервана. Её можно продолжить.")
         } catch (error: Exception) {
@@ -195,7 +209,10 @@ class SessionCaptureService : Service() {
             close(record)
             pending.reset()
             StreamAudioBus.active = false
-            GigaamLiveBus.active = false
+            if (GigaamLiveBus.generation == captureGeneration) {
+                GigaamLiveBus.active = false
+                GigaamLiveBus.ended = true
+            }
             running = false
             SessionRuntime.update { it.copy(recording = false, paused = false) }
         }
@@ -215,12 +232,12 @@ class SessionCaptureService : Service() {
         return null
     }
 
-    private fun flush(files: SessionFiles, pending: ByteArrayOutputStream) {
-        flushPortion(files, pending, keepTail = false)
+    private fun flush(files: SessionFiles, pending: ByteArrayOutputStream): Long {
+        return flushPortion(files, pending, keepTail = false)
     }
 
-    private fun flushPortion(files: SessionFiles, pending: ByteArrayOutputStream, keepTail: Boolean) {
-        if (pending.size() < 2) return
+    private fun flushPortion(files: SessionFiles, pending: ByteArrayOutputStream, keepTail: Boolean): Long {
+        if (pending.size() < 2) return 0
         val pcm = pending.toByteArray()
         pending.reset()
         val samples = ShortArray(pcm.size / 2) { index ->
@@ -247,6 +264,7 @@ class SessionCaptureService : Service() {
         files.appendChunk(saved)
         saved.fill(0)
         ContextCompat.startForegroundService(this, Intent(this, TranscriptService::class.java))
+        return cut.toLong()
     }
 
     private fun publish(files: SessionFiles, status: String) {

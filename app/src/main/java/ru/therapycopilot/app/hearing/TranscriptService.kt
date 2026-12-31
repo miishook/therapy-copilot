@@ -16,6 +16,7 @@ import kotlin.concurrent.thread
 /** Transcribes finished encrypted portions on the phone. Network is not used. */
 class TranscriptService : Service() {
     @Volatile private var running = false
+    @Volatile private var epoch = 0
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -26,9 +27,11 @@ class TranscriptService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
-        if (!running) {
-            running = true
-            worker = thread(name = "session-transcript") { loop() }
+        epoch += 1
+        val mine = epoch
+        running = true
+        if (worker?.isAlive != true) {
+            worker = thread(name = "session-transcript") { runEpoch(mine) }
         }
         return START_NOT_STICKY
     }
@@ -39,25 +42,32 @@ class TranscriptService : Service() {
         super.onDestroy()
     }
 
-    private fun loop() {
+    private fun runEpoch(start: Int) {
+        var mine = start
+        while (true) {
+            loop { running && epoch == mine }
+            if (epoch == mine) break
+            mine = epoch
+            running = true
+        }
+        running = false
+        TranscriptRuntime.update { it.copy(running = false) }
+        stopSelf()
+    }
+
+    private fun loop(stillRunning: () -> Boolean = { running }) {
         if (RecognitionSettings(this).engine() == RecognitionEngine.YANDEX) {
-            YandexTranscriptRunner(this).run { running }
-            running = false
-            TranscriptRuntime.update { it.copy(running = false) }
-            stopSelf()
+            YandexTranscriptRunner(this).run(stillRunning)
             return
         }
         if (RecognitionSettings(this).engine() == RecognitionEngine.GIGAAM) {
-            GigaamLiveRunner(this).run { running }
-            running = false
-            TranscriptRuntime.update { it.copy(running = false) }
-            stopSelf()
+            GigaamLiveRunner(this).run(stillRunning)
             return
         }
         val files = SessionFiles(this, SessionFiles(this).id())
         var engine: SherpaEngine? = null
         try {
-            while (running) {
+            while (stillRunning()) {
                 val session = files.snapshot()
                 if (session == null) break
                 val transcript = TranscriptJournal.parse(files.transcriptText())
@@ -78,7 +88,7 @@ class TranscriptService : Service() {
                 val pcm = files.readChunk(next)
                 val samples = floats(pcm)
                 pcm.fill(0)
-                val heard = recognize(samples, engine)
+                val heard = recognize(samples, engine, stillRunning)
                 val text = heard.first
                 val note = heard.second
                 val duration = samples.size / 16_000f
@@ -101,9 +111,6 @@ class TranscriptService : Service() {
             TranscriptRuntime.update { it.copy(status = "Расшифровка остановилась. Откройте запись сессии ещё раз.") }
         } finally {
             engine?.release()
-            running = false
-            TranscriptRuntime.update { it.copy(running = false) }
-            stopSelf()
         }
     }
 
@@ -123,7 +130,7 @@ class TranscriptService : Service() {
 
     private var safetyLocked = false
 
-    private fun recognize(samples: FloatArray, engine: SherpaEngine): Pair<String, String> {
+    private fun recognize(samples: FloatArray, engine: SherpaEngine, stillRunning: () -> Boolean): Pair<String, String> {
         val cloud = CloudSpeechRuntime.get(this)
         if (safetyLocked || cloud.safetyLocked()) {
             safetyLocked = true
@@ -134,7 +141,7 @@ class TranscriptService : Service() {
         val wav = ru.therapycopilot.speech.Wav.encode(padded)
         if (padded !== samples) padded.fill(0f)
         return try {
-            val answer = cloud.transcribe(wav) { !running }
+            val answer = cloud.transcribe(wav) { !stillRunning() }
             if (ru.therapycopilot.hint.safety.SafetyDetector.matches(answer.text)) {
                 safetyLocked = true
             }
